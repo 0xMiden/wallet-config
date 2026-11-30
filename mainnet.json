@@ -59,7 +59,7 @@
     "baseUrl": "https://miden-wallet-api.utkarsh-s.workers.dev"
   },
   "nearIntents": {
-    "serviceUrl": "http://localhost:8787",
+    "serviceUrl": "https://miden-wallet-one-click-proxy.utkarsh-s.workers.dev",
     "midenAssets": {
       "wbtc": {
         "assetId": "1cs_v1:miden:ft:0x3084d3c389ececd15fda9770d18c8a",
