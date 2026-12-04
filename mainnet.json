@@ -1,6 +1,6 @@
 {
   "network": "mainnet",
-  "version": 24,
+  "version": 25,
   "limits": {
     "bridgeInMaxBalanceUsd": 1232.462
   },
@@ -14,6 +14,7 @@
       "operatedBy": "LambdaClass",
       "location": "US-EAST",
       "endpoint": "https://guardian.cedar.internal.lambdaclass.com",
+      "falconWalletKeyAckCommitment": "0xa12b878677dbe26ebdecc9cb1bede899f4694d886ae7e13a1b1c82f1241e886f",
       "about": "LambdaClass, an engineering firm that builds zero-knowledge systems.",
       "kind": "Zero-knowledge systems engineering"
     },
@@ -41,6 +42,7 @@
       "operatedBy": "Para",
       "location": "US-EAST",
       "endpoint": "https://miden-guardian.getpara.com",
+      "falconWalletKeyAckCommitment": "0xfd9ae2fcf954d279eea548143bdd605de864079d6c45a84900afd72c6352e996",
       "about": "Para, an embedded wallet infrastructure provider.",
       "kind": "Embedded wallet infrastructure"
     }
