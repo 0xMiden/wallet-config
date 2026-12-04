@@ -289,6 +289,18 @@ on-chain decimals agree. So copy each value from the 1Click token list
 The section can be staged while `features.nearIntents` is false. Mainnet
 requires it while the switch is true.
 
+## Miden Name
+
+The optional `midenName` section sets the registry for this network. Set
+`enabled` to `true` to show the claim flow and resolve `.miden` names in the
+wallet. Set it to `false` to turn off the feature. An omitted section also
+turns it off. Increase the document version with each change.
+
+Give the public v0.17 registry account ID in `registryAccountIdHex`, its first
+block in `registryCreationBlock`, and the USDCX faucet ID in
+`paymentFaucetIdHex`. Use 0x-prefixed, 30-digit hex account IDs and an unsigned
+32-bit block number. Each network needs its own deployment details.
+
 ## Guardian operators
 
 `guardians` is optional. It lists the Guardian operators of the network in
