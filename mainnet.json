@@ -42,6 +42,7 @@
       "operatedBy": "Para",
       "location": "US-EAST",
       "endpoint": "https://miden-guardian.getpara.com",
+      "falconWalletKeyAckCommitment": "0xfd9ae2fcf954d279eea548143bdd605de864079d6c45a84900afd72c6352e996",
       "about": "Para, an embedded wallet infrastructure provider.",
       "kind": "Embedded wallet infrastructure"
     }
