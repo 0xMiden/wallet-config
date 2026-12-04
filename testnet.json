@@ -1,6 +1,6 @@
 {
   "network": "testnet",
-  "version": 18,
+  "version": 19,
   "evm": {
     "chainId": 11155111
   },
@@ -24,7 +24,7 @@
     "inviteOnly": false
   },
   "guardians": [
-    { "id": "open-zeppelin", "name": "OpenZeppelin", "operatedBy": "OpenZeppelin", "location": "US-EAST", "endpoint": "https://guardian-testnet.openzeppelin.com", "about": "OpenZeppelin, a smart contract security company known for its audits.", "kind": "Smart contract security and audits" },
+    { "id": "open-zeppelin", "name": "OpenZeppelin", "operatedBy": "OpenZeppelin", "location": "US-EAST", "endpoint": "https://guardian-testnet.openzeppelin.com", "falconWalletKeyAckCommitment": "0x6b3e7eda3e144c8f58980385492da4cc1e474a691771704b8f99da441609990f", "about": "OpenZeppelin, a smart contract security company known for its audits.", "kind": "Smart contract security and audits" },
     { "id": "gateway", "name": "Gateway Operator", "operatedBy": "Gateway", "location": "EU-NORTH", "endpoint": "https://miden-guardian.dev.eu-north-3.gateway.fm", "about": "Gateway, a blockchain infrastructure provider that runs nodes and networks.", "kind": "Blockchain infrastructure provider" },
     { "id": "lambda-class", "name": "LambdaClass", "operatedBy": "LambdaClass", "location": "EU-WEST", "endpoint": "https://miden-guardian.lambdaclass.com", "about": "LambdaClass, an engineering firm that builds zero-knowledge systems.", "kind": "Zero-knowledge systems engineering" },
     { "id": "kodax", "name": "Koda", "operatedBy": "Korea Digital Asset (Koda)", "location": "Asia (SK)", "endpoint": "https://guardian-testnet.kodax.com", "about": "Korea Digital Asset, a digital asset custody company based in South Korea.", "kind": "Digital asset custodian" },
