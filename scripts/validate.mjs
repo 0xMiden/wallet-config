@@ -546,6 +546,7 @@ export function parseBridgeConfigDetailed(body, network, options = {}) {
     options.allowLocalHttp === true,
     errors,
   );
+  const midenName = readMidenName(body.midenName, errors);
   const onboarding = readSection(body, "onboarding", errors);
   if (
     onboarding.inviteOnly !== undefined &&
@@ -585,9 +586,39 @@ export function parseBridgeConfigDetailed(body, network, options = {}) {
           ...(arcade === undefined ? {} : { arcade }),
           ...(backup === undefined ? {} : { backup }),
           ...(nearIntents === undefined ? {} : { nearIntents }),
+          ...(midenName === undefined ? {} : { midenName }),
         },
     errors,
     dropped,
+  };
+}
+
+function readMidenName(value, errors) {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) {
+    errors.push("midenName must be an object");
+    return undefined;
+  }
+  const { enabled, registryAccountIdHex, paymentFaucetIdHex, registryCreationBlock } = value;
+  if (typeof enabled !== "boolean")
+    errors.push("midenName.enabled must be boolean");
+  const accountId = (id, field) => {
+    if (typeof id === "string" && MIDEN_ACCOUNT_ID.test(id))
+      return id.toLowerCase();
+    errors.push(`midenName.${field} must be a 0x-prefixed Miden account ID`);
+    return undefined;
+  };
+  if (
+    !Number.isSafeInteger(registryCreationBlock) ||
+    registryCreationBlock < 0 ||
+    registryCreationBlock > 0xffffffff
+  )
+    errors.push("midenName.registryCreationBlock must be an unsigned 32-bit integer");
+  return {
+    enabled,
+    registryAccountIdHex: accountId(registryAccountIdHex, "registryAccountIdHex"),
+    paymentFaucetIdHex: accountId(paymentFaucetIdHex, "paymentFaucetIdHex"),
+    registryCreationBlock,
   };
 }
 

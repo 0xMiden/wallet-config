@@ -44,6 +44,23 @@ test("published documents use the new schema", async () => {
   for (const file of ["testnet.json", "devnet.json", "mainnet.json"])
     assert.deepEqual((await validateFile(file, { smoke: false })).errors, []);
 });
+test("Miden Name accepts a disabled deployment and rejects invalid fields", () => {
+  const body = copy();
+  body.midenName.enabled = false;
+  assert.deepEqual(parseBridgeConfigDetailed(body, "testnet").config.midenName, body.midenName);
+
+  for (const [field, value] of [
+    ["enabled", "true"],
+    ["registryAccountIdHex", "bad"],
+    ["paymentFaucetIdHex", null],
+    ["registryCreationBlock", 0x100000000],
+  ]) {
+    const invalid = copy();
+    invalid.midenName[field] = value;
+    assert.ok(errors(invalid).some((message) => message.startsWith(`midenName.${field} `)));
+  }
+});
+
 test("open fullscreen defaults on and only accepts boolean overrides", () => {
   const body = copy();
   delete body.features.openFullscreen;
