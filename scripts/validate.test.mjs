@@ -497,7 +497,15 @@ test("smoke checks report contract and service failures", async (t) => {
 });
 
 test("preserves the published feature keys and validates their boolean values", () => {
-  assert.deepEqual(source.features, { earn: true, fastBridge: true, bridgeIn: true, bridgeOut: true, relayDeposit: true, openFullscreen: true });
+  assert.deepEqual(source.features, {
+    earn: true,
+    fastBridge: true,
+    bridgeIn: true,
+    bridgeOut: true,
+    relayDeposit: true,
+    openFullscreen: true,
+    encryptedBackup: false,
+  });
   for (const name of Object.keys(source.features)) {
     const body = copy();
     body.features[name] = false;
@@ -751,6 +759,107 @@ test("passes Calibur code with the pinned hash, and fails no code or other code"
   }
 });
 
+test("the encrypted backup section exists exactly while its switch is on", async (t) => {
+  const BACKUP = "https://backup.miden.example";
+  const withBackup = (backup) => {
+    const body = copy();
+    body.features.encryptedBackup = true;
+    if (backup !== undefined) body.backup = backup;
+    return body;
+  };
+
+  await t.test("the published mainnet document names the live service; testnet and devnet stay off", () => {
+    const mainnet = JSON.parse(
+      readFileSync(new URL("../mainnet.json", import.meta.url)),
+    );
+    assert.equal(mainnet.features.encryptedBackup, true);
+    assert.deepEqual(mainnet.backup, {
+      baseUrl: "https://miden-wallet-api.utkarsh-s.workers.dev",
+    });
+    for (const network of ["testnet", "devnet"]) {
+      const body = JSON.parse(
+        readFileSync(new URL(`../${network}.json`, import.meta.url)),
+      );
+      assert.equal(body.features.encryptedBackup, false, network);
+      assert.equal(body.backup, undefined, network);
+    }
+  });
+
+  await t.test("on with a valid section passes", () => {
+    const parsed = parseBridgeConfigDetailed(withBackup({ baseUrl: BACKUP }), "testnet");
+    assert.deepEqual(parsed.errors, []);
+    assert.equal(parsed.config.features.encryptedBackup, true);
+    assert.deepEqual(parsed.config.backup, { baseUrl: BACKUP });
+    const withPath = parseBridgeConfigDetailed(
+      withBackup({ baseUrl: `${BACKUP}/v1` }),
+      "testnet",
+    );
+    assert.deepEqual(withPath.errors, []);
+    assert.deepEqual(withPath.config.backup, { baseUrl: `${BACKUP}/v1` });
+  });
+
+  await t.test("on with the section missing fails", () => {
+    assert.ok(
+      errors(withBackup()).some((error) =>
+        error.includes("backup.baseUrl is required while features.encryptedBackup is on"),
+      ),
+    );
+    assert.ok(
+      errors(withBackup({})).some((error) => error.includes("backup.baseUrl is required")),
+    );
+    assert.ok(errors(withBackup("x")).some((error) => error.includes("backup must be an object")));
+  });
+
+  await t.test("off with the section present fails", () => {
+    const off = copy();
+    off.backup = { baseUrl: BACKUP };
+    assert.ok(errors(off).some((error) => error.includes("backup must be omitted")));
+    const absent = copy();
+    delete absent.features.encryptedBackup;
+    absent.backup = { baseUrl: BACKUP };
+    assert.ok(errors(absent).some((error) => error.includes("backup must be omitted")));
+  });
+
+  await t.test("an absent switch means off", () => {
+    const body = copy();
+    delete body.features.encryptedBackup;
+    const parsed = parseBridgeConfigDetailed(body, "testnet");
+    assert.deepEqual(parsed.errors, []);
+    assert.equal(parsed.config.features.encryptedBackup, false);
+    assert.equal(parsed.config.backup, undefined);
+  });
+
+  await t.test("the switch accepts only a boolean", () => {
+    const body = withBackup({ baseUrl: BACKUP });
+    body.features.encryptedBackup = "true";
+    assert.ok(
+      errors(body).some((error) => error.includes("features.encryptedBackup must be boolean")),
+    );
+  });
+
+  await t.test("a bad base URL fails", () => {
+    for (const [baseUrl, reason] of [
+      ["http://backup.miden.example", "must use https:"],
+      ["http://127.0.0.1:8787", "must use https:"],
+      [`${BACKUP}/`, "must not end with a slash"],
+      [`${BACKUP}/v1/`, "must not end with a slash"],
+      [`${BACKUP}?token=1`, "a query or a fragment"],
+      [`${BACKUP}?`, "a query or a fragment"],
+      [`${BACKUP}#entries`, "a query or a fragment"],
+      ["https://user:secret@backup.miden.example", "credentials"],
+      ["backup.miden.example", "is not a URL"],
+      [42, "must be a URL string"],
+    ]) {
+      assert.ok(
+        errors(withBackup({ baseUrl })).some(
+          (error) => error.startsWith("backup.baseUrl") && error.includes(reason),
+        ),
+        String(baseUrl),
+      );
+    }
+  });
+});
+
 test("nearIntents defaults off and accepts only explicit booleans", () => {
   const body = copy();
   delete body.features.nearIntents;
@@ -769,6 +878,306 @@ test("nearIntents defaults off and accepts only explicit booleans", () => {
     errors(body).some((error) =>
       error.includes("features.nearIntents must be boolean"),
     ),
+  );
+});
+
+// The pairs the wallet's Receive tab offers, with the asset ids of the 1Click token list.
+const nearIntentsSection = () => ({
+  serviceUrl: "https://one-click.example",
+  midenAssets: {
+    wbtc: {
+      assetId: "1cs_v1:miden:ft:0x3084d3c389ececd15fda9770d18c8a",
+      faucetId: "0x3084d3c389ececd15fda9770d18c8a",
+      decimals: 8,
+    },
+    eth: {
+      assetId: "1cs_v1:miden:ft:0x419f8f4bff72959132aa7cea15a4c1",
+      faucetId: "0x419f8f4bff72959132aa7cea15a4c1",
+      decimals: 8,
+    },
+    usdt: {
+      assetId: "1cs_v1:miden:ft:0x5cb79d29507d3ad17bb6dc60279e89",
+      faucetId: "0x5cb79d29507d3ad17bb6dc60279e89",
+      decimals: 6,
+    },
+    usdcx: {
+      assetId: "1cs_v1:miden:ft:0xe69e6ca6e39df1b10c1e5399399feb",
+      faucetId: "0xe69e6ca6e39df1b10c1e5399399feb",
+      decimals: 6,
+    },
+    sol: {
+      assetId: "1cs_v1:miden:ft:0xf4f3dd3678997811522164320be4be",
+      faucetId: "0xf4f3dd3678997811522164320be4be",
+      decimals: 8,
+    },
+  },
+  chains: {
+    eth: {
+      name: "Ethereum",
+      addressKind: "evm",
+      tokens: {
+        wBTC: {
+          assetId: "1cs_v1:eth:erc20:0x2260fac5e5542a773aa44fbcfedf7c193bc2c599",
+          decimals: 8,
+          contractAddress: "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599",
+          miden: ["wbtc"],
+        },
+        ETH: { assetId: "1cs_v1:eth:native:coin", decimals: 18, miden: ["eth"] },
+        USDT: {
+          assetId: "1cs_v1:eth:erc20:0xdac17f958d2ee523a2206206994597c13d831ec7",
+          decimals: 6,
+          contractAddress: "0xdac17f958d2ee523a2206206994597c13d831ec7",
+          miden: ["usdt"],
+        },
+        USDC: {
+          assetId: "1cs_v1:eth:erc20:0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+          decimals: 6,
+          contractAddress: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+          miden: ["usdcx"],
+        },
+      },
+    },
+    sol: {
+      name: "Solana",
+      addressKind: "solana",
+      tokens: {
+        SOL: { assetId: "1cs_v1:sol:native:coin", decimals: 9, miden: ["sol"] },
+        USDT: {
+          assetId: "1cs_v1:sol:spl:Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+          decimals: 6,
+          contractAddress: "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+          miden: ["usdt"],
+        },
+        USDC: {
+          assetId: "1cs_v1:sol:spl:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          decimals: 6,
+          contractAddress: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          miden: ["usdcx"],
+        },
+      },
+    },
+    btc: {
+      name: "Bitcoin",
+      addressKind: "bitcoin",
+      tokens: {
+        BTC: { assetId: "1cs_v1:btc:native:coin", decimals: 8, miden: ["wbtc"] },
+      },
+    },
+    near: {
+      name: "NEAR",
+      addressKind: "near",
+      tokens: {
+        BTC: {
+          assetId: "1cs_v1:near:nep141:nbtc.bridge.near",
+          decimals: 8,
+          contractAddress: "nbtc.bridge.near",
+          miden: ["wbtc"],
+        },
+        USDT: {
+          assetId: "1cs_v1:near:nep141:usdt.tether-token.near",
+          decimals: 6,
+          contractAddress: "usdt.tether-token.near",
+          miden: ["usdt"],
+        },
+        USDC: {
+          assetId:
+            "1cs_v1:near:nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1",
+          decimals: 6,
+          contractAddress:
+            "17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1",
+          miden: ["usdcx"],
+        },
+        ETH: {
+          assetId: "1cs_v1:near:nep141:eth.bridge.near",
+          decimals: 18,
+          contractAddress: "eth.bridge.near",
+          miden: ["eth"],
+        },
+      },
+    },
+  },
+});
+const withNearIntents = (change = () => {}) => {
+  const body = copy();
+  body.nearIntents = nearIntentsSection();
+  change(body.nearIntents);
+  return body;
+};
+
+test("the nearIntents section parses its keyed maps into ordered lists", () => {
+  const result = parseBridgeConfigDetailed(withNearIntents(), "testnet");
+  assert.deepEqual(result.errors, []);
+  const section = result.config.nearIntents;
+  assert.equal(section.serviceUrl, "https://one-click.example");
+  assert.deepEqual(
+    section.midenAssets.map((asset) => asset.id),
+    ["wbtc", "eth", "usdt", "usdcx", "sol"],
+  );
+  assert.deepEqual(
+    section.chains.map((chain) => [
+      chain.id,
+      chain.addressKind,
+      chain.tokens.map((token) => token.symbol),
+    ]),
+    [
+      ["eth", "evm", ["wBTC", "ETH", "USDT", "USDC"]],
+      ["sol", "solana", ["SOL", "USDT", "USDC"]],
+      ["btc", "bitcoin", ["BTC"]],
+      ["near", "near", ["BTC", "USDT", "USDC", "ETH"]],
+    ],
+  );
+  assert.deepEqual(section.chains[0].tokens[3], {
+    symbol: "USDC",
+    assetId: "1cs_v1:eth:erc20:0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+    decimals: 6,
+    contractAddress: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+    miden: ["usdcx"],
+  });
+  assert.equal(section.appFees, undefined);
+  // A document that still names appFees is accepted and the list is not read: NEAR sets the fees up on the key.
+  const withFees = parseBridgeConfigDetailed(
+    withNearIntents((s) => {
+      s.appFees = [{ recipient: "wallet.near", fee: 25 }];
+    }),
+    "testnet",
+  );
+  assert.deepEqual(withFees.errors, []);
+  assert.equal(withFees.config.nearIntents.appFees, undefined);
+});
+
+test("the nearIntents section can be staged while the switch is off, and mainnet requires it while on", () => {
+  const staged = withNearIntents();
+  staged.features.nearIntents = false;
+  assert.deepEqual(errors(staged), []);
+  const required = "nearIntents is required while features.nearIntents is on";
+  const on = copy();
+  on.features.nearIntents = true;
+  assert.ok(!errors(on).includes(required));
+  assert.ok(parseBridgeConfigDetailed(on, "mainnet").errors.includes(required));
+  on.nearIntents = nearIntentsSection();
+  assert.ok(!parseBridgeConfigDetailed(on, "mainnet").errors.includes(required));
+});
+
+test("a bad nearIntents section rejects the document", async (t) => {
+  const first = (map) => Object.values(map)[0];
+  const cases = {
+    "a list in place of the section": (s, body) => {
+      body.nearIntents = [];
+    },
+    "no service URL": (s) => {
+      delete s.serviceUrl;
+    },
+    "an http service URL": (s) => {
+      s.serviceUrl = "http://one-click.example";
+    },
+    "a service URL with a query": (s) => {
+      s.serviceUrl = "https://one-click.example?key=1";
+    },
+    "the old list shape of midenAssets": (s) => {
+      s.midenAssets = Object.values(s.midenAssets);
+    },
+    "no Miden asset": (s) => {
+      s.midenAssets = {};
+    },
+    "a Miden asset id in upper case": (s) => {
+      s.midenAssets.USDCX = s.midenAssets.usdcx;
+    },
+    "a Miden asset with no asset id": (s) => {
+      delete first(s.midenAssets).assetId;
+    },
+    "a Miden asset with a short faucet id": (s) => {
+      first(s.midenAssets).faucetId = "0x3084";
+    },
+    "a Miden asset with fractional decimals": (s) => {
+      first(s.midenAssets).decimals = 6.5;
+    },
+    "a Miden asset with 39 decimals": (s) => {
+      first(s.midenAssets).decimals = 39;
+    },
+    "two Miden assets with one asset id": (s) => {
+      s.midenAssets.eth.assetId = s.midenAssets.wbtc.assetId;
+    },
+    "two Miden assets with one faucet": (s) => {
+      s.midenAssets.eth.faucetId = s.midenAssets.wbtc.faucetId.toUpperCase().replace("0X", "0x");
+    },
+    "no chain": (s) => {
+      s.chains = {};
+    },
+    "a chain named miden": (s) => {
+      s.chains.miden = s.chains.eth;
+      delete s.chains.eth;
+    },
+    "a chain id in upper case": (s) => {
+      s.chains.ETH = s.chains.eth;
+      delete s.chains.eth;
+    },
+    "a chain with no name": (s) => {
+      delete s.chains.eth.name;
+    },
+    "a chain name with a control character": (s) => {
+      s.chains.eth.name = "Ether\u0000eum";
+    },
+    "an unknown address kind": (s) => {
+      s.chains.eth.addressKind = "cosmos";
+    },
+    "a chain with no token": (s) => {
+      s.chains.btc.tokens = {};
+    },
+    "a token symbol that is a whole number": (s) => {
+      s.chains.btc.tokens = { 123: s.chains.btc.tokens.BTC };
+    },
+    "a token with no asset id": (s) => {
+      delete s.chains.btc.tokens.BTC.assetId;
+    },
+    "a token with negative decimals": (s) => {
+      s.chains.btc.tokens.BTC.decimals = -1;
+    },
+    "a token with an empty contract address": (s) => {
+      s.chains.eth.tokens.USDC.contractAddress = "";
+    },
+    "a token that names no Miden asset": (s) => {
+      s.chains.btc.tokens.BTC.miden = [];
+    },
+    "a token that names an unknown Miden asset": (s) => {
+      s.chains.btc.tokens.BTC.miden = ["btc"];
+    },
+    "a token that names one Miden asset twice": (s) => {
+      s.chains.btc.tokens.BTC.miden = ["wbtc", "wbtc"];
+    },
+    "a token with a Miden asset that is not a list": (s) => {
+      s.chains.btc.tokens.BTC.miden = "wbtc";
+    },
+    "one asset id on two chains": (s) => {
+      s.chains.near.tokens.BTC.assetId = s.chains.btc.tokens.BTC.assetId;
+    },
+    "a token with the asset id of a Miden asset": (s) => {
+      s.chains.btc.tokens.BTC.assetId = s.midenAssets.wbtc.assetId;
+    },
+  };
+  for (const [name, change] of Object.entries(cases)) {
+    await t.test(name, () => {
+      const body = withNearIntents();
+      change(body.nearIntents, body);
+      const found = errors(body);
+      assert.ok(
+        found.length > 0 && found.every((error) => error.includes("nearIntents")),
+        `${name}: ${JSON.stringify(found)}`,
+      );
+      assert.equal(parseBridgeConfigDetailed(body, "testnet").config, null);
+    });
+  }
+});
+
+test("repeated nearIntents keys are detected before JSON loses them", () => {
+  const text =
+    '{"nearIntents":{"midenAssets":{"usdcx":{},"usdcx":{}},"chains":{"eth":{"tokens":{"USDC":{},"USDC":{}}},"eth":{}}}}';
+  assert.deepEqual(duplicateKeys(text, ["nearIntents", "midenAssets"]), [
+    "usdcx",
+  ]);
+  assert.deepEqual(duplicateKeys(text, ["nearIntents", "chains"]), ["eth"]);
+  assert.deepEqual(
+    duplicateKeys(text, ["nearIntents", "chains", "eth", "tokens"]),
+    ["USDC"],
   );
 });
 
@@ -1732,6 +2141,9 @@ test("escapes an annotation so a message cannot end it early or start another", 
 function serviceDocument() {
   const body = mainnetCopy();
   delete body.guardians;
+  // The relay plans a Calibur code check on every chain; the relay tests cover it, not these service tests.
+  delete body.relay;
+  body.features.relayDeposit = false;
   for (const vault of body.earn.vaults) delete vault.logo;
   for (const chain of Object.values(body.supportedEvmChains))
     for (const bridge of Object.values(chain.bridges)) {
