@@ -269,7 +269,7 @@ test("geo remains optional", () => {
   assert.deepEqual(errors(body), []);
 });
 test("geo rejects inherited alias names", async (t) => {
-  for (const feature of ["earn", "swap", "perps"])
+  for (const feature of ["earn", "swap", "perps", "predictions"])
     for (const place of ["constructor", "__proto__"])
       await t.test(`${feature}: ${place}`, () => {
         const body = copy();
@@ -286,9 +286,11 @@ test("geo rejects repeated raw keys before JSON loses them", async (t) => {
     ['"geo":{"earn":{"block UK":"yes"},"earn":{"block UK":"no"}}', "geo repeats earn"],
     ['"geo":{"swap":{"block UK":"yes"},"swap":{"block UK":"no"}}', "geo repeats swap"],
     ['"geo":{"perps":{"block US":"yes"},"perps":{"block US":"no"}}', "geo repeats perps"],
+    ['"geo":{"predictions":{"block US":"yes"},"predictions":{"block US":"no"}}', "geo repeats predictions"],
     ['"geo":{"earn":{"block UK":"yes","block UK":"no"}}', "geo.earn repeats block UK"],
     ['"geo":{"swap":{"block UK":"yes","block UK":"no"}}', "geo.swap repeats block UK"],
     ['"geo":{"perps":{"block US":"yes","block US":"no"}}', "geo.perps repeats block US"],
+    ['"geo":{"predictions":{"block US":"yes","block US":"no"}}', "geo.predictions repeats block US"],
     ['"geo":{"wallet":{"block CU":"yes","block CU":"no"}}', "geo.wallet repeats block CU"],
   ];
   const root = mkdtempSync(path.join(tmpdir(), "config-geo-test-"));
@@ -301,7 +303,7 @@ test("geo rejects repeated raw keys before JSON loses them", async (t) => {
       });
     writeFileSync(
       path.join(root, "testnet.json"),
-      `${prefix},"geo":{"earn":{"block UK":"yes"},"swap":{"block UK":"no"},"perps":{"block US":"yes"}}}`,
+      `${prefix},"geo":{"earn":{"block UK":"yes"},"swap":{"block UK":"no"},"perps":{"block US":"yes"},"predictions":{"block AU":"yes"}}}`,
     );
     assert.deepEqual((await validateFile("testnet.json", { root, smoke: false })).errors, []);
   } finally {
@@ -313,15 +315,35 @@ test("published global wallet policy blocks every required jurisdiction", () => 
     ["CU", "IR", "KP", "RU", "BY", "UA-43", "UA-40", "UA-14", "UA-09", "UA-65", "UA-23"]
       .map((place) => [`block ${place}`, "yes"]),
   );
-  const expectedPerps = Object.fromEntries(
-    ["US", "PR", "VI", "GU", "AS", "MP", "UM", "UK", "CA", "BE", "FR", "HK", "CN", "SG", "JP", "SY", "MM"]
-      .map((place) => [`block ${place}`, "yes"]),
+  const expectedPerpsList = [
+    "US",
+    "PR",
+    "VI",
+    "GU",
+    "AS",
+    "MP",
+    "UM",
+    "UK",
+    "CA",
+    "BE",
+    "FR",
+    "HK",
+    "CN",
+    "SG",
+    "JP",
+    "SY",
+    "MM",
+  ];
+  const expectedPerps = Object.fromEntries(expectedPerpsList.map((place) => [`block ${place}`, "yes"]));
+  const expectedPredictions = Object.fromEntries(
+    [...expectedPerpsList, "AU", "IT", "PL", "CH", "TW", "TH", "NL", "PT"].map((place) => [`block ${place}`, "yes"]),
   );
   for (const file of ["testnet.json", "devnet.json", "mainnet.json"]) {
     const body = JSON.parse(readFileSync(new URL(`../${file}`, import.meta.url)));
     assert.deepEqual(body.geo?.wallet, expected, file);
     assert.deepEqual(body.geo?.earn, { "block NY state": "yes", "block UK": "yes" }, file);
     assert.deepEqual(body.geo?.perps, expectedPerps, file);
+    assert.deepEqual(body.geo?.predictions, expectedPredictions, file);
   }
 });
 test("geo wallet rules use the same validated place grammar", () => {
@@ -332,7 +354,7 @@ test("geo wallet rules use the same validated place grammar", () => {
   assert.ok(errors(body).some((error) => error.includes("is not a place")));
 });
 test("raw duplicate results stay unique across repeated keys and objects", () => {
-  for (const target of [[], ["geo"], ["geo", "wallet"], ["geo", "earn"], ["geo", "swap"], ["geo", "perps"], ["supportedEvmChains"]]) {
+  for (const target of [[], ["geo"], ["geo", "wallet"], ["geo", "earn"], ["geo", "swap"], ["geo", "perps"], ["geo", "predictions"], ["supportedEvmChains"]]) {
     const wrap = (value) => target.reduceRight((text, key) => `{${JSON.stringify(key)}:${text}}`, value);
     const first = wrap('{"b":0,"a":0,"b":1,"b":2}');
     const second = wrap('{"a":0,"a":1,"b":0,"b":1}');
@@ -508,6 +530,7 @@ test("preserves the published feature keys and validates their boolean values", 
     openFullscreen: true,
     encryptedBackup: false,
     perps: true,
+    predictions: true,
   });
   for (const name of Object.keys(source.features)) {
     const body = copy();
@@ -2148,6 +2171,85 @@ test("perps.funding.nearIntents rejects duplicate raw map keys", async () => {
     const result = await validateFile("mainnet.json", { root, smoke: false });
     assert.ok(
       result.errors.includes("perps.funding.nearIntents.chains.hypercore.tokens repeats USDC"),
+      JSON.stringify(result.errors),
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("predictions requires section when features.predictions is on, and keeps section valid when off for Close-Only Safe Mode", () => {
+  const missing = mainnetCopy();
+  delete missing.predictions;
+  assert.ok(hasError(missing, "predictions is required while features.predictions is on"));
+
+  const safeMode = mainnetCopy();
+  safeMode.features.predictions = false;
+  assert.deepEqual(mainnetErrors(safeMode), []);
+  const parsed = parseBridgeConfig(safeMode, "mainnet");
+  assert.equal(parsed.features.predictions, false);
+  assert.equal(parsed.predictions.venue, "hyperliquid-hip4");
+  assert.equal(parsed.predictions.apiUrl, "https://api.hyperliquid.xyz");
+  assert.equal(parsed.predictions.wsBaseUrl, "wss://api.hyperliquid.xyz/ws");
+
+  const omittedOff = mainnetCopy();
+  omittedOff.features.predictions = false;
+  delete omittedOff.predictions;
+  assert.deepEqual(mainnetErrors(omittedOff), []);
+});
+
+test("predictions validates venue, notional bounds, urls, builder fee, and required spotUsdcTokenId", () => {
+  const badVenue = mainnetCopy();
+  badVenue.predictions.venue = "polymarket";
+  assert.ok(hasError(badVenue, "predictions.venue must be one of hyperliquid-hip4"));
+
+  const badNotionalLow = mainnetCopy();
+  badNotionalLow.predictions.minOrderNotionalUsd = 0.5;
+  assert.ok(hasError(badNotionalLow, "predictions.minOrderNotionalUsd must be a number from 1 to 1000"));
+
+  const badNotionalHigh = mainnetCopy();
+  badNotionalHigh.predictions.minOrderNotionalUsd = 1001;
+  assert.ok(hasError(badNotionalHigh, "predictions.minOrderNotionalUsd must be a number from 1 to 1000"));
+
+  const missingSpotId = mainnetCopy();
+  delete missingSpotId.predictions.funding.nearIntents.spotUsdcTokenId;
+  assert.ok(hasError(missingSpotId, "predictions.funding.nearIntents.spotUsdcTokenId is required"));
+
+  const badSpotId = mainnetCopy();
+  badSpotId.predictions.funding.nearIntents.spotUsdcTokenId = "0x1234";
+  assert.ok(hasError(badSpotId, "predictions.funding.nearIntents.spotUsdcTokenId must be a 32-hex-digit 0x token id"));
+
+  const upperSpotId = mainnetCopy();
+  upperSpotId.predictions.funding.nearIntents.spotUsdcTokenId = "0x6D1E7CDE53BA9467B783CB7C530CE054";
+  const parsedUpper = parseBridgeConfig(upperSpotId, "mainnet");
+  assert.equal(parsedUpper.predictions.funding.nearIntents.spotUsdcTokenId, "0x6d1e7cde53ba9467b783cb7c530ce054");
+
+  const testnetNearIntents = copy();
+  testnetNearIntents.predictions.funding = {
+    nearIntents: structuredClone(mainnet.predictions.funding.nearIntents),
+  };
+  assert.ok(errors(testnetNearIntents).some((e) => e.includes("only supported on mainnet")));
+});
+
+test("predictions.funding.nearIntents rejects duplicate raw map keys", async () => {
+  const body = mainnetCopy();
+  for (const vault of body.earn.vaults) delete vault.logo;
+  const text = JSON.stringify(body);
+  const needle = '"spotUsdcTokenId":"0x6d1e7cde53ba9467b783cb7c530ce054","midenAssets":{"usdcx":';
+  const firstIdx = text.indexOf(needle);
+  const secondIdx = text.indexOf(needle, firstIdx + 1);
+  assert.ok(secondIdx > firstIdx);
+  const predDupText =
+    text.slice(0, secondIdx) +
+    needle +
+    '{"assetId":"1cs_v1:miden:ft:0xe69e6ca6e39df1b10c1e5399399feb","faucetId":"0xe69e6ca6e39df1b10c1e5399399feb","decimals":6},"usdcx":' +
+    text.slice(secondIdx + needle.length);
+  const root = mkdtempSync(path.join(tmpdir(), "config-pred-dup-"));
+  try {
+    writeFileSync(path.join(root, "mainnet.json"), predDupText);
+    const result = await validateFile("mainnet.json", { root, smoke: false });
+    assert.ok(
+      result.errors.includes("predictions.funding.nearIntents.midenAssets repeats usdcx"),
       JSON.stringify(result.errors),
     );
   } finally {

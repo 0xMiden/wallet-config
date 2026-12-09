@@ -63,6 +63,8 @@ const USD_AMOUNT = /^(?:0|[1-9][0-9]{0,5})(?:\.[0-9]{1,6})?$/;
 export const MAX_RELAY_DOMAIN_NAME_LENGTH = 32;
 export const MAX_RELAY_DOMAIN_VERSION_LENGTH = 16;
 export const PERPS_PLATFORMS = ["ios", "android", "extension", "desktop"];
+export const PREDICTION_VENUES = ["hyperliquid-hip4"];
+const SPOT_USDC_TOKEN_ID = /^0x[0-9a-fA-F]{32}$/;
 // The address an Epoch route names the chain's native coin with, as the Epoch allocator quotes it.
 export const EPOCH_NATIVE_TOKEN = "0x0000000000000000000000000000000000000000";
 const MIDEN_ACCOUNT_ID = /^0x[0-9a-fA-F]{30}$/;
@@ -251,7 +253,7 @@ function readWsUrl(section, label, field, allowLocalHttp, errors) {
  * Place rules. Unknown phrases and features are errors here; the wallet skips a phrase or feature
  * it does not know yet. Same phrases as `src/lib/remote-config/geo.ts` in the wallet.
  */
-const GEO_FEATURES = ["wallet", "earn", "swap", "perps"];
+const GEO_FEATURES = ["wallet", "earn", "swap", "perps", "predictions"];
 const GEO_ALIASES = {
   "ny state": "US-NY",
   "new york": "US-NY",
@@ -332,6 +334,7 @@ export function parseBridgeConfigDetailed(body, network, options = {}) {
     "openFullscreen",
     "encryptedBackup",
     "perps",
+    "predictions",
   ];
   for (const name of featureNames) {
     if (featuresIn[name] !== undefined && typeof featuresIn[name] !== "boolean")
@@ -594,6 +597,13 @@ export function parseBridgeConfigDetailed(body, network, options = {}) {
     options.allowLocalHttp === true,
     errors,
   );
+  const predictions = readPredictions(
+    body.predictions,
+    featuresIn.predictions === true,
+    network,
+    options.allowLocalHttp === true,
+    errors,
+  );
   const onboarding = readSection(body, "onboarding", errors);
   if (
     onboarding.inviteOnly !== undefined &&
@@ -622,6 +632,7 @@ export function parseBridgeConfigDetailed(body, network, options = {}) {
             openFullscreen: featuresIn.openFullscreen !== false,
             encryptedBackup: featuresIn.encryptedBackup === true,
             perps: featuresIn.perps === true,
+            predictions: featuresIn.predictions === true,
           },
           "bridge-providers": providers,
           supportedEvmChains: chains,
@@ -635,6 +646,7 @@ export function parseBridgeConfigDetailed(body, network, options = {}) {
           ...(backup === undefined ? {} : { backup }),
           ...(nearIntents === undefined ? {} : { nearIntents }),
           ...(perps === undefined ? {} : { perps }),
+          ...(predictions === undefined ? {} : { predictions }),
         },
     errors,
     dropped,
@@ -1247,43 +1259,52 @@ function readPerpsRelay(value, label, errors) {
 }
 
 /**
- * The wallet's Hyperliquid Perps configuration (schema.ts readPerps): unlike `earn` and `backup`,
- * the `perps` section may stay in place while `features.perps` is off so Close-Only / Withdraw-Only
- * Safe Mode continues to function for users with open exposure. When `features.perps` is on,
- * `perps` is required.
+ * Shared HyperCore market configuration parser (`perps` and `predictions`, schema.ts readPerps /
+ * readPredictions): unlike `earn` and `backup`, either section may stay in place while its feature
+ * flag is off so Close-Only / Withdraw-Only Safe Mode continues to function for open exposure.
  */
-function readPerps(value, perpsOn, network, allowLocalHttp, errors) {
+function readHyperCoreMarket(
+  feature,
+  value,
+  featureOn,
+  network,
+  allowLocalHttp,
+  errors,
+  parseExtra,
+) {
   if (value === undefined) {
-    if (perpsOn) errors.push("perps is required while features.perps is on");
+    if (featureOn)
+      errors.push(`${feature} is required while features.${feature} is on`);
     return undefined;
   }
   if (!isRecord(value)) {
-    errors.push("perps must be an object");
+    errors.push(`${feature} must be an object`);
     return undefined;
   }
   const before = errors.length;
-  if (value.apiUrl === undefined) errors.push("perps.apiUrl is required");
-  const apiUrl = readUrl(value, "perps", "apiUrl", allowLocalHttp, errors);
+  if (value.apiUrl === undefined) errors.push(`${feature}.apiUrl is required`);
+  const apiUrl = readUrl(value, feature, "apiUrl", allowLocalHttp, errors);
   if (typeof value.apiUrl === "string" && value.apiUrl.length > 512)
-    errors.push("perps.apiUrl must be at most 512 characters");
+    errors.push(`${feature}.apiUrl must be at most 512 characters`);
 
-  if (value.wsBaseUrl === undefined) errors.push("perps.wsBaseUrl is required");
+  if (value.wsBaseUrl === undefined)
+    errors.push(`${feature}.wsBaseUrl is required`);
   const wsBaseUrl = readWsUrl(
     value,
-    "perps",
+    feature,
     "wsBaseUrl",
     allowLocalHttp,
     errors,
   );
   if (typeof value.wsBaseUrl === "string" && value.wsBaseUrl.length > 512)
-    errors.push("perps.wsBaseUrl must be at most 512 characters");
+    errors.push(`${feature}.wsBaseUrl must be at most 512 characters`);
 
   if (value.isTestnet !== undefined && typeof value.isTestnet !== "boolean")
-    errors.push("perps.isTestnet must be boolean");
+    errors.push(`${feature}.isTestnet must be boolean`);
 
   const platforms = {};
   if (value.platforms !== undefined && !isRecord(value.platforms)) {
-    errors.push("perps.platforms must be an object");
+    errors.push(`${feature}.platforms must be an object`);
   } else {
     const rawPlatforms = isRecord(value.platforms) ? value.platforms : {};
     for (const platform of PERPS_PLATFORMS) {
@@ -1291,7 +1312,7 @@ function readPerps(value, perpsOn, network, allowLocalHttp, errors) {
         rawPlatforms[platform] !== undefined &&
         typeof rawPlatforms[platform] !== "boolean"
       ) {
-        errors.push(`perps.platforms.${platform} must be boolean`);
+        errors.push(`${feature}.platforms.${platform} must be boolean`);
       }
       platforms[platform] = rawPlatforms[platform] !== false;
     }
@@ -1304,13 +1325,13 @@ function readPerps(value, perpsOn, network, allowLocalHttp, errors) {
     maxBuilderFeeBps < 0 ||
     maxBuilderFeeBps > 100
   ) {
-    errors.push("perps.maxBuilderFeeBps must be an integer from 0 to 100");
+    errors.push(`${feature}.maxBuilderFeeBps must be an integer from 0 to 100`);
   }
   let builderAddress;
   if (value.builderAddress !== undefined) {
     builderAddress = readNonZeroEvmAddress(
       value,
-      "perps",
+      feature,
       "builderAddress",
       errors,
     );
@@ -1322,18 +1343,11 @@ function readPerps(value, perpsOn, network, allowLocalHttp, errors) {
     value.builderAddress === undefined
   ) {
     errors.push(
-      "perps.builderAddress is required when perps.maxBuilderFeeBps is above zero",
+      `${feature}.builderAddress is required when ${feature}.maxBuilderFeeBps is above zero`,
     );
   }
 
-  const maxLeverage = value.maxLeverage === undefined ? 40 : value.maxLeverage;
-  if (
-    !Number.isSafeInteger(maxLeverage) ||
-    maxLeverage < 1 ||
-    maxLeverage > 100
-  ) {
-    errors.push("perps.maxLeverage must be an integer from 1 to 100");
-  }
+  const extraFields = parseExtra(value, errors);
 
   if (
     typeof value.termsVersion !== "string" ||
@@ -1342,29 +1356,49 @@ function readPerps(value, perpsOn, network, allowLocalHttp, errors) {
     CONTROL_CHARACTER.test(value.termsVersion)
   ) {
     errors.push(
-      "perps.termsVersion must be 1 to 32 characters with no control character",
+      `${feature}.termsVersion must be 1 to 32 characters with no control character`,
     );
   }
 
+  const requireSpotUsdcTokenId = feature === "predictions";
   let funding;
   if (value.funding !== undefined) {
     if (!isRecord(value.funding)) {
-      errors.push("perps.funding must be an object");
+      errors.push(`${feature}.funding must be an object`);
     } else {
       let nearIntents;
       if (value.funding.nearIntents !== undefined) {
         if (network !== "mainnet") {
-          errors.push("perps.funding.nearIntents is only supported on mainnet");
+          errors.push(
+            `${feature}.funding.nearIntents is only supported on mainnet`,
+          );
         } else {
+          const niLabel = `${feature}.funding.nearIntents`;
           nearIntents = readNearIntentsBody(
             value.funding.nearIntents,
-            "perps.funding.nearIntents",
+            niLabel,
             allowLocalHttp,
             errors,
           );
           if (isRecord(value.funding.nearIntents)) {
             const spotUsdcTokenId = value.funding.nearIntents.spotUsdcTokenId;
-            if (
+            if (requireSpotUsdcTokenId) {
+              if (spotUsdcTokenId === undefined) {
+                errors.push(`${niLabel}.spotUsdcTokenId is required`);
+              } else if (
+                typeof spotUsdcTokenId !== "string" ||
+                !SPOT_USDC_TOKEN_ID.test(spotUsdcTokenId)
+              ) {
+                errors.push(
+                  `${niLabel}.spotUsdcTokenId must be a 32-hex-digit 0x token id`,
+                );
+              } else if (nearIntents) {
+                nearIntents = {
+                  ...nearIntents,
+                  spotUsdcTokenId: spotUsdcTokenId.toLowerCase(),
+                };
+              }
+            } else if (
               spotUsdcTokenId !== undefined &&
               (typeof spotUsdcTokenId !== "string" ||
                 spotUsdcTokenId.length < 1 ||
@@ -1372,7 +1406,7 @@ function readPerps(value, perpsOn, network, allowLocalHttp, errors) {
                 CONTROL_CHARACTER.test(spotUsdcTokenId))
             ) {
               errors.push(
-                "perps.funding.nearIntents.spotUsdcTokenId must be 1 to 128 characters with no control character",
+                `${niLabel}.spotUsdcTokenId must be 1 to 128 characters with no control character`,
               );
             } else if (nearIntents && spotUsdcTokenId !== undefined) {
               nearIntents = { ...nearIntents, spotUsdcTokenId };
@@ -1382,7 +1416,7 @@ function readPerps(value, perpsOn, network, allowLocalHttp, errors) {
       }
       let cctp;
       if (value.funding.cctp !== undefined) {
-        const cLabel = "perps.funding.cctp";
+        const cLabel = `${feature}.funding.cctp`;
         const c = value.funding.cctp;
         if (!isRecord(c)) {
           errors.push(`${cLabel} must be an object`);
@@ -1443,10 +1477,70 @@ function readPerps(value, perpsOn, network, allowLocalHttp, errors) {
     platforms,
     maxBuilderFeeBps,
     ...(builderAddress === undefined ? {} : { builderAddress }),
-    maxLeverage,
+    ...extraFields,
     termsVersion: value.termsVersion,
     ...(funding === undefined ? {} : { funding }),
   };
+}
+
+function readPerps(value, perpsOn, network, allowLocalHttp, errors) {
+  return readHyperCoreMarket(
+    "perps",
+    value,
+    perpsOn,
+    network,
+    allowLocalHttp,
+    errors,
+    (v, errs) => {
+      const maxLeverage = v.maxLeverage === undefined ? 40 : v.maxLeverage;
+      if (
+        !Number.isSafeInteger(maxLeverage) ||
+        maxLeverage < 1 ||
+        maxLeverage > 100
+      ) {
+        errs.push("perps.maxLeverage must be an integer from 1 to 100");
+      }
+      return { maxLeverage };
+    },
+  );
+}
+
+function readPredictions(
+  value,
+  predictionsOn,
+  network,
+  allowLocalHttp,
+  errors,
+) {
+  return readHyperCoreMarket(
+    "predictions",
+    value,
+    predictionsOn,
+    network,
+    allowLocalHttp,
+    errors,
+    (v, errs) => {
+      const venue = v.venue === undefined ? "hyperliquid-hip4" : v.venue;
+      if (typeof venue !== "string" || !PREDICTION_VENUES.includes(venue)) {
+        errs.push(
+          `predictions.venue must be one of ${PREDICTION_VENUES.join(", ")}`,
+        );
+      }
+      const minOrderNotionalUsd =
+        v.minOrderNotionalUsd === undefined ? 10 : v.minOrderNotionalUsd;
+      if (
+        typeof minOrderNotionalUsd !== "number" ||
+        !Number.isFinite(minOrderNotionalUsd) ||
+        minOrderNotionalUsd < 1 ||
+        minOrderNotionalUsd > 1000
+      ) {
+        errs.push(
+          "predictions.minOrderNotionalUsd must be a number from 1 to 1000",
+        );
+      }
+      return { venue, minOrderNotionalUsd };
+    },
+  );
 }
 
 /**
@@ -2199,25 +2293,27 @@ export async function validateFile(
         (key) => `nearIntents.chains.${chain.id}.tokens repeats ${key}`,
       ),
     ),
-    ...["midenAssets", "chains"].flatMap((map) =>
-      duplicateKeys(text, ["perps", "funding", "nearIntents", map]).map(
-        (key) => `perps.funding.nearIntents.${map} repeats ${key}`,
-      ),
-    ),
-    ...(parsed.config.perps?.funding?.nearIntents?.chains ?? []).flatMap(
-      (chain) =>
-        duplicateKeys(text, [
-          "perps",
-          "funding",
-          "nearIntents",
-          "chains",
-          chain.id,
-          "tokens",
-        ]).map(
-          (key) =>
-            `perps.funding.nearIntents.chains.${chain.id}.tokens repeats ${key}`,
+    ...["perps", "predictions"].flatMap((section) => [
+      ...["midenAssets", "chains"].flatMap((map) =>
+        duplicateKeys(text, [section, "funding", "nearIntents", map]).map(
+          (key) => `${section}.funding.nearIntents.${map} repeats ${key}`,
         ),
-    ),
+      ),
+      ...(parsed.config[section]?.funding?.nearIntents?.chains ?? []).flatMap(
+        (chain) =>
+          duplicateKeys(text, [
+            section,
+            "funding",
+            "nearIntents",
+            "chains",
+            chain.id,
+            "tokens",
+          ]).map(
+            (key) =>
+              `${section}.funding.nearIntents.chains.${chain.id}.tokens repeats ${key}`,
+          ),
+      ),
+    ]),
     ...duplicateKeys(text, []).filter((key) => key === "geo").map(
       (key) => `document repeats ${key}`,
     ),
