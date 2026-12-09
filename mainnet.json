@@ -1,6 +1,6 @@
 {
   "network": "mainnet",
-  "version": 25,
+  "version": 26,
   "limits": {
     "bridgeInMaxBalanceUsd": 1232.462
   },
@@ -55,7 +55,8 @@
     "nearIntents": true,
     "arcadeGcPurchase": true,
     "openFullscreen": false,
-    "encryptedBackup": true
+    "encryptedBackup": true,
+    "perps": true
   },
   "backup": {
     "baseUrl": "https://miden-wallet-api.utkarsh-s.workers.dev"
@@ -190,6 +191,47 @@
       "seller": "0xa6be5c4d8fdc03415bde66453d5f91"
     }
   },
+  "perps": {
+    "apiUrl": "https://api.hyperliquid.xyz",
+    "wsBaseUrl": "wss://api.hyperliquid.xyz/ws",
+    "isTestnet": false,
+    "platforms": {
+      "ios": true,
+      "android": true,
+      "extension": true,
+      "desktop": true
+    },
+    "maxBuilderFeeBps": 0,
+    "maxLeverage": 40,
+    "termsVersion": "1",
+    "funding": {
+      "nearIntents": {
+        "serviceUrl": "https://miden-wallet-one-click-proxy.utkarsh-s.workers.dev",
+        "spotUsdcTokenId": "0x6d1e7cde53ba9467b783cb7c530ce054",
+        "midenAssets": {
+          "usdcx": {
+            "assetId": "1cs_v1:miden:ft:0xe69e6ca6e39df1b10c1e5399399feb",
+            "faucetId": "0xe69e6ca6e39df1b10c1e5399399feb",
+            "decimals": 6
+          }
+        },
+        "chains": {
+          "hypercore": {
+            "name": "HyperCore",
+            "addressKind": "evm",
+            "tokens": {
+              "USDC": {
+                "assetId": "1cs_v1:hypercore:hip1:0x6d1e7cde53ba9467b783cb7c530ce054",
+                "decimals": 8,
+                "contractAddress": "0x6d1e7cde53ba9467b783cb7c530ce054",
+                "miden": ["usdcx"]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
   "earn": {
     "vaults": [
       {
@@ -227,6 +269,25 @@
     "earn": {
       "block NY state": "yes",
       "block UK": "yes"
+    },
+    "perps": {
+      "block US": "yes",
+      "block PR": "yes",
+      "block VI": "yes",
+      "block GU": "yes",
+      "block AS": "yes",
+      "block MP": "yes",
+      "block UM": "yes",
+      "block UK": "yes",
+      "block CA": "yes",
+      "block BE": "yes",
+      "block FR": "yes",
+      "block HK": "yes",
+      "block CN": "yes",
+      "block SG": "yes",
+      "block JP": "yes",
+      "block SY": "yes",
+      "block MM": "yes"
     }
   },
   "bridge-providers": {

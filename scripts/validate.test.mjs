@@ -269,7 +269,7 @@ test("geo remains optional", () => {
   assert.deepEqual(errors(body), []);
 });
 test("geo rejects inherited alias names", async (t) => {
-  for (const feature of ["earn", "swap"])
+  for (const feature of ["earn", "swap", "perps"])
     for (const place of ["constructor", "__proto__"])
       await t.test(`${feature}: ${place}`, () => {
         const body = copy();
@@ -285,8 +285,10 @@ test("geo rejects repeated raw keys before JSON loses them", async (t) => {
     ['"geo":{},"geo":{"earn":{"block UK":"no"}}', "document repeats geo"],
     ['"geo":{"earn":{"block UK":"yes"},"earn":{"block UK":"no"}}', "geo repeats earn"],
     ['"geo":{"swap":{"block UK":"yes"},"swap":{"block UK":"no"}}', "geo repeats swap"],
+    ['"geo":{"perps":{"block US":"yes"},"perps":{"block US":"no"}}', "geo repeats perps"],
     ['"geo":{"earn":{"block UK":"yes","block UK":"no"}}', "geo.earn repeats block UK"],
     ['"geo":{"swap":{"block UK":"yes","block UK":"no"}}', "geo.swap repeats block UK"],
+    ['"geo":{"perps":{"block US":"yes","block US":"no"}}', "geo.perps repeats block US"],
     ['"geo":{"wallet":{"block CU":"yes","block CU":"no"}}', "geo.wallet repeats block CU"],
   ];
   const root = mkdtempSync(path.join(tmpdir(), "config-geo-test-"));
@@ -299,7 +301,7 @@ test("geo rejects repeated raw keys before JSON loses them", async (t) => {
       });
     writeFileSync(
       path.join(root, "testnet.json"),
-      `${prefix},"geo":{"earn":{"block UK":"yes"},"swap":{"block UK":"no"}}}`,
+      `${prefix},"geo":{"earn":{"block UK":"yes"},"swap":{"block UK":"no"},"perps":{"block US":"yes"}}}`,
     );
     assert.deepEqual((await validateFile("testnet.json", { root, smoke: false })).errors, []);
   } finally {
@@ -311,10 +313,15 @@ test("published global wallet policy blocks every required jurisdiction", () => 
     ["CU", "IR", "KP", "RU", "BY", "UA-43", "UA-40", "UA-14", "UA-09", "UA-65", "UA-23"]
       .map((place) => [`block ${place}`, "yes"]),
   );
+  const expectedPerps = Object.fromEntries(
+    ["US", "PR", "VI", "GU", "AS", "MP", "UM", "UK", "CA", "BE", "FR", "HK", "CN", "SG", "JP", "SY", "MM"]
+      .map((place) => [`block ${place}`, "yes"]),
+  );
   for (const file of ["testnet.json", "devnet.json", "mainnet.json"]) {
     const body = JSON.parse(readFileSync(new URL(`../${file}`, import.meta.url)));
     assert.deepEqual(body.geo?.wallet, expected, file);
     assert.deepEqual(body.geo?.earn, { "block NY state": "yes", "block UK": "yes" }, file);
+    assert.deepEqual(body.geo?.perps, expectedPerps, file);
   }
 });
 test("geo wallet rules use the same validated place grammar", () => {
@@ -325,7 +332,7 @@ test("geo wallet rules use the same validated place grammar", () => {
   assert.ok(errors(body).some((error) => error.includes("is not a place")));
 });
 test("raw duplicate results stay unique across repeated keys and objects", () => {
-  for (const target of [[], ["geo"], ["geo", "wallet"], ["geo", "earn"], ["geo", "swap"], ["supportedEvmChains"]]) {
+  for (const target of [[], ["geo"], ["geo", "wallet"], ["geo", "earn"], ["geo", "swap"], ["geo", "perps"], ["supportedEvmChains"]]) {
     const wrap = (value) => target.reduceRight((text, key) => `{${JSON.stringify(key)}:${text}}`, value);
     const first = wrap('{"b":0,"a":0,"b":1,"b":2}');
     const second = wrap('{"a":0,"a":1,"b":0,"b":1}');
@@ -500,6 +507,7 @@ test("preserves the published feature keys and validates their boolean values", 
     bridgeOut: true,
     openFullscreen: true,
     encryptedBackup: false,
+    perps: true,
   });
   for (const name of Object.keys(source.features)) {
     const body = copy();
@@ -2072,4 +2080,77 @@ test("success-shaped HTTP 502 is not an RPC answer", async (t) => {
     assert.equal(answered, "0x22");
     assert.deepEqual(urls, EVM_RPCS[5042]);
   });
+});
+
+test("perps requires section when features.perps is on, and keeps section valid when off for Close-Only Safe Mode", () => {
+  const missing = mainnetCopy();
+  delete missing.perps;
+  assert.ok(hasError(missing, "perps is required while features.perps is on"));
+
+  const safeMode = mainnetCopy();
+  safeMode.features.perps = false;
+  assert.deepEqual(mainnetErrors(safeMode), []);
+  const parsed = parseBridgeConfig(safeMode, "mainnet");
+  assert.equal(parsed.features.perps, false);
+  assert.equal(parsed.perps.apiUrl, "https://api.hyperliquid.xyz");
+  assert.equal(parsed.perps.wsBaseUrl, "wss://api.hyperliquid.xyz/ws");
+
+  const omittedOff = mainnetCopy();
+  omittedOff.features.perps = false;
+  delete omittedOff.perps;
+  assert.deepEqual(mainnetErrors(omittedOff), []);
+});
+
+test("perps validates urls, builder fee invariants, leverage, termsVersion, and funding bounds", () => {
+  const nonHttpsApi = mainnetCopy();
+  nonHttpsApi.perps.apiUrl = "http://api.hyperliquid.xyz";
+  assert.ok(hasError(nonHttpsApi, "perps.apiUrl must use https:"));
+
+  const nonWss = mainnetCopy();
+  nonWss.perps.wsBaseUrl = "https://api.hyperliquid.xyz/ws";
+  assert.ok(hasError(nonWss, "perps.wsBaseUrl must use wss:"));
+
+  const nonZeroBuilderFeeWithoutAddr = mainnetCopy();
+  nonZeroBuilderFeeWithoutAddr.perps.maxBuilderFeeBps = 5;
+  assert.ok(hasError(nonZeroBuilderFeeWithoutAddr, "perps.builderAddress is required"));
+
+  const zeroBuilderAddr = mainnetCopy();
+  zeroBuilderAddr.perps.maxBuilderFeeBps = 5;
+  zeroBuilderAddr.perps.builderAddress = "0x0000000000000000000000000000000000000000";
+  assert.ok(hasError(zeroBuilderAddr, "perps.builderAddress must not be the zero address"));
+
+  const validBuilder = mainnetCopy();
+  validBuilder.perps.maxBuilderFeeBps = 5;
+  validBuilder.perps.builderAddress = "0x1111111111111111111111111111111111111111";
+  assert.deepEqual(mainnetErrors(validBuilder), []);
+
+  const badLeverage = mainnetCopy();
+  badLeverage.perps.maxLeverage = 101;
+  assert.ok(hasError(badLeverage, "perps.maxLeverage must be an integer from 1 to 100"));
+
+  const testnetNearIntents = copy();
+  testnetNearIntents.perps.funding = {
+    nearIntents: structuredClone(mainnet.perps.funding.nearIntents),
+  };
+  assert.ok(errors(testnetNearIntents).some((e) => e.includes("only supported on mainnet")));
+});
+
+test("perps.funding.nearIntents rejects duplicate raw map keys", async () => {
+  const body = mainnetCopy();
+  for (const vault of body.earn.vaults) delete vault.logo;
+  const text = JSON.stringify(body).replace(
+    '"tokens":{"USDC":{',
+    '"tokens":{"USDC":{"assetId":"1cs_v1:other","decimals":8,"miden":["usdcx"]},"USDC":{',
+  );
+  const root = mkdtempSync(path.join(tmpdir(), "config-perps-dup-"));
+  try {
+    writeFileSync(path.join(root, "mainnet.json"), text);
+    const result = await validateFile("mainnet.json", { root, smoke: false });
+    assert.ok(
+      result.errors.includes("perps.funding.nearIntents.chains.hypercore.tokens repeats USDC"),
+      JSON.stringify(result.errors),
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
