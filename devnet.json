@@ -1,13 +1,14 @@
 {
   "network": "devnet",
-  "version": 6,
+  "version": 7,
   "features": {
     "earn": false,
     "fastBridge": false,
     "bridgeIn": false,
     "bridgeOut": false,
     "openFullscreen": true,
-    "encryptedBackup": false
+    "encryptedBackup": false,
+    "perps": false
   },
   "geo": {
     "wallet": {
@@ -26,6 +27,25 @@
     "earn": {
       "block NY state": "yes",
       "block UK": "yes"
+    },
+    "perps": {
+      "block US": "yes",
+      "block PR": "yes",
+      "block VI": "yes",
+      "block GU": "yes",
+      "block AS": "yes",
+      "block MP": "yes",
+      "block UM": "yes",
+      "block UK": "yes",
+      "block CA": "yes",
+      "block BE": "yes",
+      "block FR": "yes",
+      "block HK": "yes",
+      "block CN": "yes",
+      "block SG": "yes",
+      "block JP": "yes",
+      "block SY": "yes",
+      "block MM": "yes"
     }
   },
   "onboarding": { "inviteOnly": false },

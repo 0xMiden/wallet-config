@@ -21,10 +21,10 @@ the solver's `/v2/pairs` endpoint.
 ## Bridge configuration
 
 `features` keeps the switches `earn`, `fastBridge`, `bridgeIn`, `bridgeOut`,
-`nearIntents`, `arcadeGcPurchase`, `encryptedBackup`, and `openFullscreen`. `openFullscreen` defaults
+`nearIntents`, `arcadeGcPurchase`, `encryptedBackup`, `perps`, and `openFullscreen`. `openFullscreen` defaults
 to `true`; set it to `false` to hide the extension's “Open fullscreen” launcher
 without disabling fullscreen routes. Each value must be a boolean; an omitted
-`nearIntents`, `arcadeGcPurchase`, or `encryptedBackup` defaults to `false`. `arcadeGcPurchase`
+`nearIntents`, `arcadeGcPurchase`, `encryptedBackup`, or `perps` defaults to `false`. `arcadeGcPurchase`
 turns on buying Game Coins in Arcade and requires the `arcade` section (see
 [Arcade GC sale](#arcade-gc-sale)). `encryptedBackup` turns on the encrypted
 multi-device backup and requires the `backup` section (see
@@ -32,17 +32,22 @@ multi-device backup and requires the `backup` section (see
 through NEAR Intents (1Click) on the wallet's Receive page; its pairs are the
 `nearIntents` section (see [NEAR Intents deposits](#near-intents-deposits)).
 Keep it false until the proxy, the pairs and the receipt configuration have been
-verified. Do not enable it with placeholder production URLs, keys, or pairs. `earn` controls new Earn deposits. `fastBridge` controls
+verified. Do not enable it with placeholder production URLs, keys, or pairs. `perps`
+acts as the global kill switch for new Perpetuals trading and deposits (see
+[Perps (Hyperliquid)](#perps-hyperliquid)); setting it to `false` disables all new
+trading while leaving `perps` endpoints active for Close-Only / Withdraw-Only Safe Mode. `earn` controls new Earn deposits. `fastBridge` controls
 Epoch transfers in both directions. `bridgeIn` and `bridgeOut` control Agglayer
 deposits and withdrawals. A false global switch disables new transfers even when
 a chain route is enabled. When a bridge switch is omitted, the per-chain switches apply.
 The `earn` section lists the Earn markets (see [Earn vaults](#earn-vaults)).
 
-`geo` contains the `wallet`, `earn` and `swap` location rules. The schema permits
+`geo` contains the `wallet`, `earn`, `swap`, and `perps` location rules. The schema permits
 omitting `geo` for older documents, but the eligibility service requires an explicit
 `geo.wallet` map before granting access. A global denial blocks the whole wallet,
 including withdrawals. An Earn or Swap rule blocks new operations in that feature;
-an Earn-only denial leaves withdrawals available.
+an Earn-only denial leaves withdrawals available. A Perps rule blocks new Perps
+trading and deposits while preserving Close-Only / Withdraw-Only Safe Mode wherever
+wallet access is permitted.
 
 Each rule is `block` plus a place, with `"yes"` to block or `"no"` to leave it
 unblocked. Places are `NY state`, `New York`, `UK`, `United Kingdom`,
@@ -51,9 +56,13 @@ Unknown features, invalid phrases and repeated places are refused.
 
 All three published network documents block Cuba (`CU`), Iran (`IR`), North Korea
 (`KP`), Russia (`RU`), Belarus (`BY`), Crimea (`UA-43`), Sevastopol (`UA-40`),
-Donetsk (`UA-14`), Luhansk (`UA-09`), Kherson (`UA-65`) and Zaporizhzhia (`UA-23`).
-The whole four oblasts are blocked. The policy does not distinguish territorial
-control within an oblast. NY and UK remain separate Earn-only rules.
+Donetsk (`UA-14`), Luhansk (`UA-09`), Kherson (`UA-65`) and Zaporizhzhia (`UA-23`)
+under `geo.wallet`. The whole four oblasts are blocked. The policy does not distinguish
+territorial control within an oblast. NY and UK remain separate Earn-only rules.
+Under `geo.perps`, all three documents additionally block the United States (`US`)
+and U.S. territories (`PR`, `VI`, `GU`, `AS`, `MP`, `UM`), the United Kingdom (`UK`),
+Canada (`CA`), Belgium (`BE`), France (`FR`), Hong Kong (`HK`), Mainland China (`CN`),
+Singapore (`SG`), Japan (`JP`), Syria (`SY`), and Myanmar (`MM`).
 
 ```json
 "geo": {
@@ -288,6 +297,23 @@ on-chain decimals agree. So copy each value from the 1Click token list
 
 The section can be staged while `features.nearIntents` is false. Mainnet
 requires it while the switch is true.
+
+## Perps (Hyperliquid)
+
+`perps` configures the Hyperliquid perpetuals integration. `features.perps` acts
+as a global kill switch on top of `geo.perps`: when `features.perps` is `false`,
+all new trading and deposits are force-disabled, while the `perps` section may
+remain present so existing wallets can enter Close-Only / Withdraw-Only Safe Mode
+to unwind open positions, orders, or margin balances. When `features.perps` is
+`true`, the `perps` section is required.
+
+- `apiUrl` and `wsBaseUrl`: Hyperliquid REST (`https:`) and WebSocket (`wss:`) endpoints.
+- `isTestnet`: optional boolean (`false` on mainnet, `true` on testnet).
+- `platforms`: optional per-platform switches (`ios`, `android`, `extension`, `desktop`, defaulting to `true`).
+- `maxBuilderFeeBps`: integer from `0` to `100` (default `0`). Non-zero values require a non-zero `builderAddress`.
+- `maxLeverage`: integer from `1` to `100` (default `40`).
+- `termsVersion`: required version string (1 to 32 characters).
+- `funding`: optional funding rail settings (`nearIntents` on mainnet with optional `spotUsdcTokenId`; optional `cctp` bridge settings).
 
 ## Guardian operators
 

@@ -1,6 +1,6 @@
 {
   "network": "testnet",
-  "version": 19,
+  "version": 20,
   "evm": {
     "chainId": 11155111
   },
@@ -67,7 +67,8 @@
     "bridgeIn": true,
     "bridgeOut": true,
     "openFullscreen": true,
-    "encryptedBackup": false
+    "encryptedBackup": false,
+    "perps": true
   },
   "earn": {
     "vaults": [
@@ -78,6 +79,20 @@
         "protocol": "dummy-lending"
       }
     ]
+  },
+  "perps": {
+    "apiUrl": "https://api.hyperliquid-testnet.xyz",
+    "wsBaseUrl": "wss://api.hyperliquid-testnet.xyz/ws",
+    "isTestnet": true,
+    "platforms": {
+      "ios": true,
+      "android": true,
+      "extension": true,
+      "desktop": true
+    },
+    "maxBuilderFeeBps": 0,
+    "maxLeverage": 40,
+    "termsVersion": "1"
   },
   "geo": {
     "wallet": {
@@ -96,6 +111,25 @@
     "earn": {
       "block NY state": "yes",
       "block UK": "yes"
+    },
+    "perps": {
+      "block US": "yes",
+      "block PR": "yes",
+      "block VI": "yes",
+      "block GU": "yes",
+      "block AS": "yes",
+      "block MP": "yes",
+      "block UM": "yes",
+      "block UK": "yes",
+      "block CA": "yes",
+      "block BE": "yes",
+      "block FR": "yes",
+      "block HK": "yes",
+      "block CN": "yes",
+      "block SG": "yes",
+      "block JP": "yes",
+      "block SY": "yes",
+      "block MM": "yes"
     }
   },
   "bridge-providers": {
