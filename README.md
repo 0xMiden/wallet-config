@@ -21,10 +21,10 @@ the solver's `/v2/pairs` endpoint.
 ## Bridge configuration
 
 `features` keeps the switches `earn`, `fastBridge`, `bridgeIn`, `bridgeOut`,
-`nearIntents`, `arcadeGcPurchase`, `encryptedBackup`, `perps`, `predictions`, and `openFullscreen`. `openFullscreen` defaults
+`nearIntents`, `arcadeGcPurchase`, `encryptedBackup`, `perps`, `predictions`, `alertsPush`, and `openFullscreen`. `openFullscreen` defaults
 to `true`; set it to `false` to hide the extension's “Open fullscreen” launcher
 without disabling fullscreen routes. Each value must be a boolean; an omitted
-`nearIntents`, `arcadeGcPurchase`, `encryptedBackup`, `perps`, or `predictions` defaults to `false`. `arcadeGcPurchase`
+`nearIntents`, `arcadeGcPurchase`, `encryptedBackup`, `perps`, `predictions`, or `alertsPush` defaults to `false`. `arcadeGcPurchase`
 turns on buying Game Coins in Arcade and requires the `arcade` section (see
 [Arcade GC sale](#arcade-gc-sale)). `encryptedBackup` turns on the encrypted
 multi-device backup and requires the `backup` section (see
@@ -340,6 +340,21 @@ orders, or Spot/Perp USDC balances. When `features.predictions` is `true`, the
 - `minOrderNotionalUsd`: optional minimum order notional in USDC (`1` to `1000`, default `10`).
 - `termsVersion`: required version string (1 to 32 characters).
 - `funding`: optional funding rail settings (`nearIntents` on mainnet with required 32-hex `0x` `spotUsdcTokenId`; optional `cctp` bridge settings).
+
+## Remote push alerts
+
+Set `features.alertsPush` to `true` to enable remote push in clients that support it.
+Each device still requires the user's opt-in. An enabled document requires an
+`alerts` section with the deployed HTTPS `serviceUrl`. Keep the section in place
+when switching remote push off so the known service URL can be re-enabled.
+
+`alerts.platforms` accepts boolean switches for `ios`, `android`, `extension`,
+and `desktop`. Omitted switches default to `true`. Set them explicitly at rollout
+so only qualified platforms are enabled.
+
+Verify each network's relay health and confirm delivery on registered physical
+devices before enabling it. The validator checks `GET /healthz` when the switch
+is on. The release push tests establish delivery through APNs and FCM.
 
 ## Guardian operators
 
