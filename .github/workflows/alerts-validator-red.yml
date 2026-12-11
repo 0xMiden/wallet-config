@@ -1,0 +1,28 @@
+name: Alerts validator regression baseline
+on:
+  push:
+    branches: [ci/alerts-validator-baseline-50]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify the frozen validator source and both expected failures
+        run: |
+          git fetch --depth=1 origin ff93118b1ef0deffaeb0cdad5a6867392553af8c
+          git diff --exit-code FETCH_HEAD -- scripts/validate.mjs testnet.json mainnet.json
+          result=0
+          node --test scripts/alerts-rollout.test.mjs > "$RUNNER_TEMP/alerts-red.log" 2>&1 || result=$?
+          cat "$RUNNER_TEMP/alerts-red.log"
+          test "$result" = 1
+          grep -F 'a misspelled alerts platform must reject the document' "$RUNNER_TEMP/alerts-red.log"
+          grep -F 'omitted alertsPush must parse as false' "$RUNNER_TEMP/alerts-red.log"
+          grep -F '# fail 2' "$RUNNER_TEMP/alerts-red.log"
