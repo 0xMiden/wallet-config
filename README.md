@@ -21,10 +21,10 @@ the solver's `/v2/pairs` endpoint.
 ## Bridge configuration
 
 `features` keeps the switches `earn`, `fastBridge`, `bridgeIn`, `bridgeOut`,
-`nearIntents`, `arcadeGcPurchase`, `encryptedBackup`, `perps`, and `openFullscreen`. `openFullscreen` defaults
+`nearIntents`, `arcadeGcPurchase`, `encryptedBackup`, `perps`, `predictions`, and `openFullscreen`. `openFullscreen` defaults
 to `true`; set it to `false` to hide the extension's “Open fullscreen” launcher
 without disabling fullscreen routes. Each value must be a boolean; an omitted
-`nearIntents`, `arcadeGcPurchase`, `encryptedBackup`, or `perps` defaults to `false`. `arcadeGcPurchase`
+`nearIntents`, `arcadeGcPurchase`, `encryptedBackup`, `perps`, or `predictions` defaults to `false`. `arcadeGcPurchase`
 turns on buying Game Coins in Arcade and requires the `arcade` section (see
 [Arcade GC sale](#arcade-gc-sale)). `encryptedBackup` turns on the encrypted
 multi-device backup and requires the `backup` section (see
@@ -35,19 +35,23 @@ Keep it false until the proxy, the pairs and the receipt configuration have been
 verified. Do not enable it with placeholder production URLs, keys, or pairs. `perps`
 acts as the global kill switch for new Perpetuals trading and deposits (see
 [Perps (Hyperliquid)](#perps-hyperliquid)); setting it to `false` disables all new
-trading while leaving `perps` endpoints active for Close-Only / Withdraw-Only Safe Mode. `earn` controls new Earn deposits. `fastBridge` controls
+trading while leaving `perps` endpoints active for Close-Only / Withdraw-Only Safe Mode.
+`predictions` acts as the global kill switch for new Prediction Markets trading and
+deposits (see [Predictions (Hyperliquid HIP-4)](#predictions-hyperliquid-hip-4));
+setting it to `false` disables all new trading while leaving `predictions` endpoints
+active for Close-Only / Withdraw-Only Safe Mode. `earn` controls new Earn deposits. `fastBridge` controls
 Epoch transfers in both directions. `bridgeIn` and `bridgeOut` control Agglayer
 deposits and withdrawals. A false global switch disables new transfers even when
 a chain route is enabled. When a bridge switch is omitted, the per-chain switches apply.
 The `earn` section lists the Earn markets (see [Earn vaults](#earn-vaults)).
 
-`geo` contains the `wallet`, `earn`, `swap`, and `perps` location rules. The schema permits
+`geo` contains the `wallet`, `earn`, `swap`, `perps`, and `predictions` location rules. The schema permits
 omitting `geo` for older documents, but the eligibility service requires an explicit
 `geo.wallet` map before granting access. A global denial blocks the whole wallet,
 including withdrawals. An Earn or Swap rule blocks new operations in that feature;
-an Earn-only denial leaves withdrawals available. A Perps rule blocks new Perps
-trading and deposits while preserving Close-Only / Withdraw-Only Safe Mode wherever
-wallet access is permitted.
+an Earn-only denial leaves withdrawals available. A Perps or Predictions rule blocks
+new trading and deposits for that feature while preserving Close-Only / Withdraw-Only
+Safe Mode wherever wallet access is permitted.
 
 Each rule is `block` plus a place, with `"yes"` to block or `"no"` to leave it
 unblocked. Places are `NY state`, `New York`, `UK`, `United Kingdom`,
@@ -63,6 +67,9 @@ Under `geo.perps`, all three documents additionally block the United States (`US
 and U.S. territories (`PR`, `VI`, `GU`, `AS`, `MP`, `UM`), the United Kingdom (`UK`),
 Canada (`CA`), Belgium (`BE`), France (`FR`), Hong Kong (`HK`), Mainland China (`CN`),
 Singapore (`SG`), Japan (`JP`), Syria (`SY`), and Myanmar (`MM`).
+Under `geo.predictions`, all three documents block those same 17 jurisdictions plus
+Australia (`AU`), Italy (`IT`), Poland (`PL`), Switzerland (`CH`), Taiwan (`TW`),
+Thailand (`TH`), the Netherlands (`NL`), and Portugal (`PT`).
 
 ```json
 "geo": {
@@ -314,6 +321,25 @@ to unwind open positions, orders, or margin balances. When `features.perps` is
 - `maxLeverage`: integer from `1` to `100` (default `40`).
 - `termsVersion`: required version string (1 to 32 characters).
 - `funding`: optional funding rail settings (`nearIntents` on mainnet with optional `spotUsdcTokenId`; optional `cctp` bridge settings).
+
+## Predictions (Hyperliquid HIP-4)
+
+`predictions` configures the Hyperliquid HIP-4 prediction markets integration.
+`features.predictions` acts as a global kill switch on top of `geo.predictions`:
+when `features.predictions` is `false`, all new trading and deposits are
+force-disabled, while the `predictions` section may remain present so existing
+wallets can enter Close-Only / Withdraw-Only Safe Mode to unwind open positions,
+orders, or Spot/Perp USDC balances. When `features.predictions` is `true`, the
+`predictions` section is required.
+
+- `venue`: prediction venue identifier (optional, defaults to `"hyperliquid-hip4"`).
+- `apiUrl` and `wsBaseUrl`: Hyperliquid REST (`https:`) and WebSocket (`wss:`) endpoints.
+- `isTestnet`: optional boolean (`false` on mainnet, `true` on testnet).
+- `platforms`: optional per-platform switches (`ios`, `android`, `extension`, `desktop`, defaulting to `true`).
+- `maxBuilderFeeBps`: integer from `0` to `100` (default `0`). Non-zero values require a non-zero `builderAddress`.
+- `minOrderNotionalUsd`: optional minimum order notional in USDC (`1` to `1000`, default `10`).
+- `termsVersion`: required version string (1 to 32 characters).
+- `funding`: optional funding rail settings (`nearIntents` on mainnet with required 32-hex `0x` `spotUsdcTokenId`; optional `cctp` bridge settings).
 
 ## Guardian operators
 
