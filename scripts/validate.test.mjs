@@ -63,6 +63,7 @@ test("open fullscreen defaults on and only accepts boolean overrides", () => {
 test("alerts push validates enabled and staged relay settings on each network", () => {
   for (const network of ["mainnet", "testnet"]) {
     const body = JSON.parse(readFileSync(new URL(`../${network}.json`, import.meta.url)));
+    delete body.alerts;
     body.features.alertsPush = true;
     assert.ok(
       parseBridgeConfigDetailed(body, network).errors.includes(
@@ -574,6 +575,7 @@ test("preserves the published feature keys and validates their boolean values", 
     encryptedBackup: false,
     perps: true,
     predictions: true,
+    alertsPush: false,
   });
   for (const name of Object.keys(source.features)) {
     const body = copy();
