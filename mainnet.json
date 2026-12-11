@@ -1,6 +1,6 @@
 {
   "network": "mainnet",
-  "version": 27,
+  "version": 28,
   "limits": {
     "bridgeInMaxBalanceUsd": 1232.462
   },
@@ -57,7 +57,17 @@
     "openFullscreen": false,
     "encryptedBackup": true,
     "perps": true,
-    "predictions": true
+    "predictions": true,
+    "alertsPush": false
+  },
+  "alerts": {
+    "serviceUrl": "https://miden-alerts-push-mainnet.wiktor-s-e3d.workers.dev",
+    "platforms": {
+      "ios": false,
+      "android": true,
+      "extension": false,
+      "desktop": false
+    }
   },
   "backup": {
     "baseUrl": "https://miden-wallet-api.utkarsh-s.workers.dev"
