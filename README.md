@@ -349,12 +349,12 @@ Each device still requires the user's opt-in. An enabled document requires an
 when switching remote push off so the known service URL can be re-enabled.
 
 `alerts.platforms` accepts boolean switches for `ios`, `android`, `extension`,
-and `desktop`. Omitted switches default to `true`. Set them explicitly at rollout
-so only qualified platforms are enabled.
+and `desktop`. Unrecognized switch names are rejected. Omitted switches default
+to `true`. Set them explicitly at rollout so only qualified platforms are enabled.
 
 Verify each network's relay health and confirm delivery on registered physical
 devices before enabling it. The validator checks `GET /healthz` when the switch
-is on. The release push tests establish delivery through APNs and FCM.
+is on. Verify FCM delivery on physical Android devices for the initial rollout.
 
 ## Guardian operators
 

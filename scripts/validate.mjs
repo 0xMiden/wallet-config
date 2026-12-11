@@ -1296,6 +1296,12 @@ function readAlerts(value, enabled, allowLocalHttp, errors) {
     return undefined;
   }
   if (value.serviceUrl === undefined) errors.push("alerts.serviceUrl is required");
+  if (isRecord(value.platforms)) {
+    for (const platform of Object.keys(value.platforms)) {
+      if (!PERPS_PLATFORMS.includes(platform))
+        errors.push(`alerts.platforms.${platform} is not a supported platform`);
+    }
+  }
   return {
     serviceUrl: readUrl(value, "alerts", "serviceUrl", allowLocalHttp, errors),
     platforms: readPlatforms(value.platforms, "alerts.platforms", errors),
