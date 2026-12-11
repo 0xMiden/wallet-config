@@ -523,7 +523,9 @@ test("smoke checks report contract and service failures", async (t) => {
     "fetch error",
   ]) {
     await t.test(scenario, async () => {
-      const results = await smokeTest(withoutGuardians(), async (url, init) => {
+      const body = withoutGuardians();
+      body.features.alertsPush = false;
+      const results = await smokeTest(body, async (url, init) => {
         if (scenario === "fetch error") throw new Error("offline");
         if (init.method !== "POST")
           return {
