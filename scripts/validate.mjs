@@ -335,6 +335,7 @@ export function parseBridgeConfigDetailed(body, network, options = {}) {
     "encryptedBackup",
     "perps",
     "predictions",
+    "alertsPush",
   ];
   for (const name of featureNames) {
     if (featuresIn[name] !== undefined && typeof featuresIn[name] !== "boolean")
@@ -604,6 +605,12 @@ export function parseBridgeConfigDetailed(body, network, options = {}) {
     options.allowLocalHttp === true,
     errors,
   );
+  const alerts = readAlerts(
+    body.alerts,
+    featuresIn.alertsPush === true,
+    options.allowLocalHttp === true,
+    errors,
+  );
   const onboarding = readSection(body, "onboarding", errors);
   if (
     onboarding.inviteOnly !== undefined &&
@@ -633,6 +640,7 @@ export function parseBridgeConfigDetailed(body, network, options = {}) {
             encryptedBackup: featuresIn.encryptedBackup === true,
             perps: featuresIn.perps === true,
             predictions: featuresIn.predictions === true,
+            alertsPush: featuresIn.alertsPush === true,
           },
           "bridge-providers": providers,
           supportedEvmChains: chains,
@@ -647,6 +655,7 @@ export function parseBridgeConfigDetailed(body, network, options = {}) {
           ...(nearIntents === undefined ? {} : { nearIntents }),
           ...(perps === undefined ? {} : { perps }),
           ...(predictions === undefined ? {} : { predictions }),
+          ...(alerts === undefined ? {} : { alerts }),
         },
     errors,
     dropped,
@@ -1263,6 +1272,43 @@ function readPerpsRelay(value, label, errors) {
  * readPredictions): unlike `earn` and `backup`, either section may stay in place while its feature
  * flag is off so Close-Only / Withdraw-Only Safe Mode continues to function for open exposure.
  */
+function readPlatforms(value, label, errors) {
+  const platforms = {};
+  if (value !== undefined && !isRecord(value)) {
+    errors.push(`${label} must be an object`);
+  } else {
+    for (const platform of PERPS_PLATFORMS) {
+      const enabled = value?.[platform];
+      if (enabled !== undefined && typeof enabled !== "boolean")
+        errors.push(`${label}.${platform} must be boolean`);
+      platforms[platform] = enabled !== false;
+    }
+  }
+  return platforms;
+}
+
+function readAlerts(value, enabled, allowLocalHttp, errors) {
+  if (value === undefined) {
+    if (enabled) errors.push("alerts is required while features.alertsPush is on");
+    return undefined;
+  }
+  if (!isRecord(value)) {
+    errors.push("alerts must be an object");
+    return undefined;
+  }
+  if (value.serviceUrl === undefined) errors.push("alerts.serviceUrl is required");
+  if (isRecord(value.platforms)) {
+    for (const platform of Object.keys(value.platforms)) {
+      if (!PERPS_PLATFORMS.includes(platform))
+        errors.push(`alerts.platforms.${platform} is not a supported platform`);
+    }
+  }
+  return {
+    serviceUrl: readUrl(value, "alerts", "serviceUrl", allowLocalHttp, errors),
+    platforms: readPlatforms(value.platforms, "alerts.platforms", errors),
+  };
+}
+
 function readHyperCoreMarket(
   feature,
   value,
@@ -1302,21 +1348,7 @@ function readHyperCoreMarket(
   if (value.isTestnet !== undefined && typeof value.isTestnet !== "boolean")
     errors.push(`${feature}.isTestnet must be boolean`);
 
-  const platforms = {};
-  if (value.platforms !== undefined && !isRecord(value.platforms)) {
-    errors.push(`${feature}.platforms must be an object`);
-  } else {
-    const rawPlatforms = isRecord(value.platforms) ? value.platforms : {};
-    for (const platform of PERPS_PLATFORMS) {
-      if (
-        rawPlatforms[platform] !== undefined &&
-        typeof rawPlatforms[platform] !== "boolean"
-      ) {
-        errors.push(`${feature}.platforms.${platform} must be boolean`);
-      }
-      platforms[platform] = rawPlatforms[platform] !== false;
-    }
-  }
+  const platforms = readPlatforms(value.platforms, `${feature}.platforms`, errors);
 
   const maxBuilderFeeBps =
     value.maxBuilderFeeBps === undefined ? 0 : value.maxBuilderFeeBps;
@@ -1802,6 +1834,13 @@ export function plannedChecks(config, { publishedGuardians = [] } = {}) {
     });
   const service = (key, url, healthy) =>
     add({ key, kind: "http", url, healthy });
+  if (config.features.alertsPush && config.alerts) {
+    service(
+      "alerts-push",
+      `${config.alerts.serviceUrl}/healthz`,
+      (body) => body?.ok === true && body.service === "alerts-push",
+    );
+  }
   for (const [name, chain] of Object.entries(config.supportedEvmChains)) {
     for (const [kind, bridge] of Object.entries(chain.bridges)) {
       if (!bridge.depositEnabled && !bridge.withdrawalEnabled) continue;

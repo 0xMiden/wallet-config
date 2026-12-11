@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import "./alerts-rollout.test.mjs";
 import { execFileSync } from "node:child_process";
 import {
   readFileSync,
@@ -59,6 +60,49 @@ test("open fullscreen defaults on and only accepts boolean overrides", () => {
   body.features.openFullscreen = "false";
   assert.ok(errors(body).includes("features.openFullscreen must be boolean"));
 });
+test("alerts push validates enabled and staged relay settings on each network", () => {
+  for (const network of ["mainnet", "testnet"]) {
+    const body = JSON.parse(readFileSync(new URL(`../${network}.json`, import.meta.url)));
+    delete body.alerts;
+    body.features.alertsPush = true;
+    assert.ok(
+      parseBridgeConfigDetailed(body, network).errors.includes(
+        "alerts is required while features.alertsPush is on",
+      ),
+    );
+    body.alerts = {
+      serviceUrl: "https://relay.example.test/alerts/",
+      platforms: { ios: true, android: false },
+    };
+    const active = parseBridgeConfig(body, network);
+    assert.deepEqual(active.alerts, {
+      serviceUrl: "https://relay.example.test/alerts",
+      platforms: { ios: true, android: false, extension: true, desktop: true },
+    });
+    const probe = plannedChecks(active).find(({ key }) => key === "alerts-push");
+    assert.equal(probe?.url, "https://relay.example.test/alerts/healthz");
+    assert.equal(probe.healthy({ ok: true, service: "alerts-push" }), true);
+    assert.equal(probe.healthy({ ok: true, service: "other" }), false);
+    body.features.alertsPush = false;
+    const staged = parseBridgeConfig(body, network);
+    assert.deepEqual(staged.alerts, active.alerts);
+    assert.equal(plannedChecks(staged).some(({ key }) => key === "alerts-push"), false);
+  }
+});
+
+test("alerts push rejects malformed settings even when disabled", () => {
+  const body = copy();
+  body.features.alertsPush = "true";
+  assert.ok(errors(body).includes("features.alertsPush must be boolean"));
+  body.features.alertsPush = false;
+  body.alerts = { serviceUrl: "http://relay.example.test", platforms: { ios: "true" } };
+  assert.ok(errors(body).includes("alerts.serviceUrl must use https:"));
+  assert.ok(errors(body).includes("alerts.platforms.ios must be boolean"));
+  body.alerts = { platforms: [] };
+  assert.ok(errors(body).includes("alerts.serviceUrl is required"));
+  assert.ok(errors(body).includes("alerts.platforms must be an object"));
+});
+
 test("bad route data rejects the document", async (t) => {
   const cases = [
     (b) => {
@@ -531,6 +575,7 @@ test("preserves the published feature keys and validates their boolean values", 
     encryptedBackup: false,
     perps: true,
     predictions: true,
+    alertsPush: false,
   });
   for (const name of Object.keys(source.features)) {
     const body = copy();
