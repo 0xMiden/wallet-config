@@ -561,6 +561,7 @@ test("smoke checks report contract and service failures", async (t) => {
               : { result },
         };
       });
+      assert.equal(results.some((result) => result.label === "alerts-push"), false, scenario);
       assert.ok(results.some((result) => !result.ok));
     });
   }
