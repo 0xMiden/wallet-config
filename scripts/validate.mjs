@@ -640,6 +640,7 @@ export function parseBridgeConfigDetailed(body, network, options = {}) {
             encryptedBackup: featuresIn.encryptedBackup === true,
             perps: featuresIn.perps === true,
             predictions: featuresIn.predictions === true,
+            alertsPush: featuresIn.alertsPush === true,
           },
           "bridge-providers": providers,
           supportedEvmChains: chains,
