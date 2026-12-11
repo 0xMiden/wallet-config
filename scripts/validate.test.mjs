@@ -454,6 +454,7 @@ test("duplicate chain keys are detected before JSON loses them", async () => {
 test("smoke checks use the route chain and skip disabled routes", async () => {
   const body = withoutGuardians();
   body.features.earn = false;
+  body.features.alertsPush = false;
   for (const chain of Object.values(body.supportedEvmChains))
     for (const bridge of Object.values(chain.bridges)) {
       bridge.depositEnabled = false;
@@ -575,7 +576,7 @@ test("preserves the published feature keys and validates their boolean values", 
     encryptedBackup: false,
     perps: true,
     predictions: true,
-    alertsPush: false,
+    alertsPush: true,
   });
   for (const name of Object.keys(source.features)) {
     const body = copy();
@@ -2004,6 +2005,7 @@ test("escapes an annotation so a message cannot end it early or start another", 
 function serviceDocument() {
   const body = mainnetCopy();
   delete body.guardians;
+  body.features.alertsPush = false;
   for (const vault of body.earn.vaults) delete vault.logo;
   for (const chain of Object.values(body.supportedEvmChains))
     for (const bridge of Object.values(chain.bridges)) {
