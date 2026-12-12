@@ -1,6 +1,6 @@
 {
   "network": "testnet",
-  "version": 23,
+  "version": 24,
   "evm": {
     "chainId": 11155111
   },
@@ -75,7 +75,7 @@
   "alerts": {
     "serviceUrl": "https://miden-alerts-push-testnet.wiktor-s-e3d.workers.dev",
     "platforms": {
-      "ios": false,
+      "ios": true,
       "android": true,
       "extension": false,
       "desktop": false
