@@ -2157,6 +2157,7 @@ test("success-shaped HTTP 502 is not an RPC answer", async (t) => {
 
 test("perps requires section when features.perps is on, and keeps section valid when off for Close-Only Safe Mode", () => {
   const missing = mainnetCopy();
+  missing.features.perps = true;
   delete missing.perps;
   assert.ok(hasError(missing, "perps is required while features.perps is on"));
 
@@ -2230,6 +2231,7 @@ test("perps.funding.nearIntents rejects duplicate raw map keys", async () => {
 
 test("predictions requires section when features.predictions is on, and keeps section valid when off for Close-Only Safe Mode", () => {
   const missing = mainnetCopy();
+  missing.features.predictions = true;
   delete missing.predictions;
   assert.ok(hasError(missing, "predictions is required while features.predictions is on"));
 

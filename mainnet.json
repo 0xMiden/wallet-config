@@ -1,6 +1,6 @@
 {
   "network": "mainnet",
-  "version": 29,
+  "version": 30,
   "limits": {
     "bridgeInMaxBalanceUsd": 1232.462
   },
@@ -56,8 +56,8 @@
     "arcadeGcPurchase": true,
     "openFullscreen": false,
     "encryptedBackup": true,
-    "perps": true,
-    "predictions": true,
+    "perps": false,
+    "predictions": false,
     "alertsPush": true
   },
   "alerts": {
