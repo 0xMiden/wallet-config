@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import "./alerts-rollout.test.mjs";
 import { execFileSync } from "node:child_process";
 import {
   readFileSync,
@@ -60,6 +61,49 @@ test("open fullscreen defaults on and only accepts boolean overrides", () => {
   body.features.openFullscreen = "false";
   assert.ok(errors(body).includes("features.openFullscreen must be boolean"));
 });
+test("alerts push validates enabled and staged relay settings on each network", () => {
+  for (const network of ["mainnet", "testnet"]) {
+    const body = JSON.parse(readFileSync(new URL(`../${network}.json`, import.meta.url)));
+    delete body.alerts;
+    body.features.alertsPush = true;
+    assert.ok(
+      parseBridgeConfigDetailed(body, network).errors.includes(
+        "alerts is required while features.alertsPush is on",
+      ),
+    );
+    body.alerts = {
+      serviceUrl: "https://relay.example.test/alerts/",
+      platforms: { ios: true, android: false },
+    };
+    const active = parseBridgeConfig(body, network);
+    assert.deepEqual(active.alerts, {
+      serviceUrl: "https://relay.example.test/alerts",
+      platforms: { ios: true, android: false, extension: true, desktop: true },
+    });
+    const probe = plannedChecks(active).find(({ key }) => key === "alerts-push");
+    assert.equal(probe?.url, "https://relay.example.test/alerts/healthz");
+    assert.equal(probe.healthy({ ok: true, service: "alerts-push" }), true);
+    assert.equal(probe.healthy({ ok: true, service: "other" }), false);
+    body.features.alertsPush = false;
+    const staged = parseBridgeConfig(body, network);
+    assert.deepEqual(staged.alerts, active.alerts);
+    assert.equal(plannedChecks(staged).some(({ key }) => key === "alerts-push"), false);
+  }
+});
+
+test("alerts push rejects malformed settings even when disabled", () => {
+  const body = copy();
+  body.features.alertsPush = "true";
+  assert.ok(errors(body).includes("features.alertsPush must be boolean"));
+  body.features.alertsPush = false;
+  body.alerts = { serviceUrl: "http://relay.example.test", platforms: { ios: "true" } };
+  assert.ok(errors(body).includes("alerts.serviceUrl must use https:"));
+  assert.ok(errors(body).includes("alerts.platforms.ios must be boolean"));
+  body.alerts = { platforms: [] };
+  assert.ok(errors(body).includes("alerts.serviceUrl is required"));
+  assert.ok(errors(body).includes("alerts.platforms must be an object"));
+});
+
 test("bad route data rejects the document", async (t) => {
   const cases = [
     (b) => {
@@ -270,7 +314,7 @@ test("geo remains optional", () => {
   assert.deepEqual(errors(body), []);
 });
 test("geo rejects inherited alias names", async (t) => {
-  for (const feature of ["earn", "swap"])
+  for (const feature of ["earn", "swap", "perps", "predictions"])
     for (const place of ["constructor", "__proto__"])
       await t.test(`${feature}: ${place}`, () => {
         const body = copy();
@@ -286,8 +330,12 @@ test("geo rejects repeated raw keys before JSON loses them", async (t) => {
     ['"geo":{},"geo":{"earn":{"block UK":"no"}}', "document repeats geo"],
     ['"geo":{"earn":{"block UK":"yes"},"earn":{"block UK":"no"}}', "geo repeats earn"],
     ['"geo":{"swap":{"block UK":"yes"},"swap":{"block UK":"no"}}', "geo repeats swap"],
+    ['"geo":{"perps":{"block US":"yes"},"perps":{"block US":"no"}}', "geo repeats perps"],
+    ['"geo":{"predictions":{"block US":"yes"},"predictions":{"block US":"no"}}', "geo repeats predictions"],
     ['"geo":{"earn":{"block UK":"yes","block UK":"no"}}', "geo.earn repeats block UK"],
     ['"geo":{"swap":{"block UK":"yes","block UK":"no"}}', "geo.swap repeats block UK"],
+    ['"geo":{"perps":{"block US":"yes","block US":"no"}}', "geo.perps repeats block US"],
+    ['"geo":{"predictions":{"block US":"yes","block US":"no"}}', "geo.predictions repeats block US"],
     ['"geo":{"wallet":{"block CU":"yes","block CU":"no"}}', "geo.wallet repeats block CU"],
   ];
   const root = mkdtempSync(path.join(tmpdir(), "config-geo-test-"));
@@ -300,7 +348,7 @@ test("geo rejects repeated raw keys before JSON loses them", async (t) => {
       });
     writeFileSync(
       path.join(root, "testnet.json"),
-      `${prefix},"geo":{"earn":{"block UK":"yes"},"swap":{"block UK":"no"}}}`,
+      `${prefix},"geo":{"earn":{"block UK":"yes"},"swap":{"block UK":"no"},"perps":{"block US":"yes"},"predictions":{"block AU":"yes"}}}`,
     );
     assert.deepEqual((await validateFile("testnet.json", { root, smoke: false })).errors, []);
   } finally {
@@ -312,10 +360,35 @@ test("published global wallet policy blocks every required jurisdiction", () => 
     ["CU", "IR", "KP", "RU", "BY", "UA-43", "UA-40", "UA-14", "UA-09", "UA-65", "UA-23"]
       .map((place) => [`block ${place}`, "yes"]),
   );
+  const expectedPerpsList = [
+    "US",
+    "PR",
+    "VI",
+    "GU",
+    "AS",
+    "MP",
+    "UM",
+    "UK",
+    "CA",
+    "BE",
+    "FR",
+    "HK",
+    "CN",
+    "SG",
+    "JP",
+    "SY",
+    "MM",
+  ];
+  const expectedPerps = Object.fromEntries(expectedPerpsList.map((place) => [`block ${place}`, "yes"]));
+  const expectedPredictions = Object.fromEntries(
+    [...expectedPerpsList, "AU", "IT", "PL", "CH", "TW", "TH", "NL", "PT"].map((place) => [`block ${place}`, "yes"]),
+  );
   for (const file of ["testnet.json", "devnet.json", "mainnet.json"]) {
     const body = JSON.parse(readFileSync(new URL(`../${file}`, import.meta.url)));
     assert.deepEqual(body.geo?.wallet, expected, file);
     assert.deepEqual(body.geo?.earn, { "block NY state": "yes", "block UK": "yes" }, file);
+    assert.deepEqual(body.geo?.perps, expectedPerps, file);
+    assert.deepEqual(body.geo?.predictions, expectedPredictions, file);
   }
 });
 test("geo wallet rules use the same validated place grammar", () => {
@@ -326,7 +399,7 @@ test("geo wallet rules use the same validated place grammar", () => {
   assert.ok(errors(body).some((error) => error.includes("is not a place")));
 });
 test("raw duplicate results stay unique across repeated keys and objects", () => {
-  for (const target of [[], ["geo"], ["geo", "wallet"], ["geo", "earn"], ["geo", "swap"], ["supportedEvmChains"]]) {
+  for (const target of [[], ["geo"], ["geo", "wallet"], ["geo", "earn"], ["geo", "swap"], ["geo", "perps"], ["geo", "predictions"], ["supportedEvmChains"]]) {
     const wrap = (value) => target.reduceRight((text, key) => `{${JSON.stringify(key)}:${text}}`, value);
     const first = wrap('{"b":0,"a":0,"b":1,"b":2}');
     const second = wrap('{"a":0,"a":1,"b":0,"b":1}');
@@ -385,6 +458,7 @@ test("smoke checks use the route chain and skip disabled routes", async () => {
   // The relay checks every chain whatever the route switches say: its own tests cover its checks.
   body.features.relayDeposit = false;
   delete body.relay;
+  body.features.alertsPush = false;
   for (const chain of Object.values(body.supportedEvmChains))
     for (const bridge of Object.values(chain.bridges)) {
       bridge.depositEnabled = false;
@@ -453,7 +527,9 @@ test("smoke checks report contract and service failures", async (t) => {
     "fetch error",
   ]) {
     await t.test(scenario, async () => {
-      const results = await smokeTest(withoutGuardians(), async (url, init) => {
+      const body = withoutGuardians();
+      body.features.alertsPush = false;
+      const results = await smokeTest(body, async (url, init) => {
         if (scenario === "fetch error") throw new Error("offline");
         if (init.method !== "POST")
           return {
@@ -491,6 +567,7 @@ test("smoke checks report contract and service failures", async (t) => {
               : { result },
         };
       });
+      assert.equal(results.some((result) => result.label === "alerts-push"), false, scenario);
       assert.ok(results.some((result) => !result.ok));
     });
   }
@@ -505,6 +582,9 @@ test("preserves the published feature keys and validates their boolean values", 
     relayDeposit: true,
     openFullscreen: true,
     encryptedBackup: false,
+    perps: true,
+    predictions: true,
+    alertsPush: true,
   });
   for (const name of Object.keys(source.features)) {
     const body = copy();
@@ -2144,6 +2224,7 @@ function serviceDocument() {
   // The relay plans a Calibur code check on every chain; the relay tests cover it, not these service tests.
   delete body.relay;
   body.features.relayDeposit = false;
+  body.features.alertsPush = false;
   for (const vault of body.earn.vaults) delete vault.logo;
   for (const chain of Object.values(body.supportedEvmChains))
     for (const bridge of Object.values(chain.bridges)) {
@@ -2288,4 +2369,158 @@ test("success-shaped HTTP 502 is not an RPC answer", async (t) => {
     assert.equal(answered, "0x22");
     assert.deepEqual(urls, EVM_RPCS[5042]);
   });
+});
+
+test("perps requires section when features.perps is on, and keeps section valid when off for Close-Only Safe Mode", () => {
+  const missing = mainnetCopy();
+  missing.features.perps = true;
+  delete missing.perps;
+  assert.ok(hasError(missing, "perps is required while features.perps is on"));
+
+  const safeMode = mainnetCopy();
+  safeMode.features.perps = false;
+  assert.deepEqual(mainnetErrors(safeMode), []);
+  const parsed = parseBridgeConfig(safeMode, "mainnet");
+  assert.equal(parsed.features.perps, false);
+  assert.equal(parsed.perps.apiUrl, "https://api.hyperliquid.xyz");
+  assert.equal(parsed.perps.wsBaseUrl, "wss://api.hyperliquid.xyz/ws");
+
+  const omittedOff = mainnetCopy();
+  omittedOff.features.perps = false;
+  delete omittedOff.perps;
+  assert.deepEqual(mainnetErrors(omittedOff), []);
+});
+
+test("perps validates urls, builder fee invariants, leverage, termsVersion, and funding bounds", () => {
+  const nonHttpsApi = mainnetCopy();
+  nonHttpsApi.perps.apiUrl = "http://api.hyperliquid.xyz";
+  assert.ok(hasError(nonHttpsApi, "perps.apiUrl must use https:"));
+
+  const nonWss = mainnetCopy();
+  nonWss.perps.wsBaseUrl = "https://api.hyperliquid.xyz/ws";
+  assert.ok(hasError(nonWss, "perps.wsBaseUrl must use wss:"));
+
+  const nonZeroBuilderFeeWithoutAddr = mainnetCopy();
+  nonZeroBuilderFeeWithoutAddr.perps.maxBuilderFeeBps = 5;
+  assert.ok(hasError(nonZeroBuilderFeeWithoutAddr, "perps.builderAddress is required"));
+
+  const zeroBuilderAddr = mainnetCopy();
+  zeroBuilderAddr.perps.maxBuilderFeeBps = 5;
+  zeroBuilderAddr.perps.builderAddress = "0x0000000000000000000000000000000000000000";
+  assert.ok(hasError(zeroBuilderAddr, "perps.builderAddress must not be the zero address"));
+
+  const validBuilder = mainnetCopy();
+  validBuilder.perps.maxBuilderFeeBps = 5;
+  validBuilder.perps.builderAddress = "0x1111111111111111111111111111111111111111";
+  assert.deepEqual(mainnetErrors(validBuilder), []);
+
+  const badLeverage = mainnetCopy();
+  badLeverage.perps.maxLeverage = 101;
+  assert.ok(hasError(badLeverage, "perps.maxLeverage must be an integer from 1 to 100"));
+
+  const testnetNearIntents = copy();
+  testnetNearIntents.perps.funding = {
+    nearIntents: structuredClone(mainnet.perps.funding.nearIntents),
+  };
+  assert.ok(errors(testnetNearIntents).some((e) => e.includes("only supported on mainnet")));
+});
+
+test("perps.funding.nearIntents rejects duplicate raw map keys", async () => {
+  const body = mainnetCopy();
+  for (const vault of body.earn.vaults) delete vault.logo;
+  const text = JSON.stringify(body).replace(
+    '"tokens":{"USDC":{',
+    '"tokens":{"USDC":{"assetId":"1cs_v1:other","decimals":8,"miden":["usdcx"]},"USDC":{',
+  );
+  const root = mkdtempSync(path.join(tmpdir(), "config-perps-dup-"));
+  try {
+    writeFileSync(path.join(root, "mainnet.json"), text);
+    const result = await validateFile("mainnet.json", { root, smoke: false });
+    assert.ok(
+      result.errors.includes("perps.funding.nearIntents.chains.hypercore.tokens repeats USDC"),
+      JSON.stringify(result.errors),
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("predictions requires section when features.predictions is on, and keeps section valid when off for Close-Only Safe Mode", () => {
+  const missing = mainnetCopy();
+  missing.features.predictions = true;
+  delete missing.predictions;
+  assert.ok(hasError(missing, "predictions is required while features.predictions is on"));
+
+  const safeMode = mainnetCopy();
+  safeMode.features.predictions = false;
+  assert.deepEqual(mainnetErrors(safeMode), []);
+  const parsed = parseBridgeConfig(safeMode, "mainnet");
+  assert.equal(parsed.features.predictions, false);
+  assert.equal(parsed.predictions.venue, "hyperliquid-hip4");
+  assert.equal(parsed.predictions.apiUrl, "https://api.hyperliquid.xyz");
+  assert.equal(parsed.predictions.wsBaseUrl, "wss://api.hyperliquid.xyz/ws");
+
+  const omittedOff = mainnetCopy();
+  omittedOff.features.predictions = false;
+  delete omittedOff.predictions;
+  assert.deepEqual(mainnetErrors(omittedOff), []);
+});
+
+test("predictions validates venue, notional bounds, urls, builder fee, and required spotUsdcTokenId", () => {
+  const badVenue = mainnetCopy();
+  badVenue.predictions.venue = "polymarket";
+  assert.ok(hasError(badVenue, "predictions.venue must be one of hyperliquid-hip4"));
+
+  const badNotionalLow = mainnetCopy();
+  badNotionalLow.predictions.minOrderNotionalUsd = 0.5;
+  assert.ok(hasError(badNotionalLow, "predictions.minOrderNotionalUsd must be a number from 1 to 1000"));
+
+  const badNotionalHigh = mainnetCopy();
+  badNotionalHigh.predictions.minOrderNotionalUsd = 1001;
+  assert.ok(hasError(badNotionalHigh, "predictions.minOrderNotionalUsd must be a number from 1 to 1000"));
+
+  const missingSpotId = mainnetCopy();
+  delete missingSpotId.predictions.funding.nearIntents.spotUsdcTokenId;
+  assert.ok(hasError(missingSpotId, "predictions.funding.nearIntents.spotUsdcTokenId is required"));
+
+  const badSpotId = mainnetCopy();
+  badSpotId.predictions.funding.nearIntents.spotUsdcTokenId = "0x1234";
+  assert.ok(hasError(badSpotId, "predictions.funding.nearIntents.spotUsdcTokenId must be a 32-hex-digit 0x token id"));
+
+  const upperSpotId = mainnetCopy();
+  upperSpotId.predictions.funding.nearIntents.spotUsdcTokenId = "0x6D1E7CDE53BA9467B783CB7C530CE054";
+  const parsedUpper = parseBridgeConfig(upperSpotId, "mainnet");
+  assert.equal(parsedUpper.predictions.funding.nearIntents.spotUsdcTokenId, "0x6d1e7cde53ba9467b783cb7c530ce054");
+
+  const testnetNearIntents = copy();
+  testnetNearIntents.predictions.funding = {
+    nearIntents: structuredClone(mainnet.predictions.funding.nearIntents),
+  };
+  assert.ok(errors(testnetNearIntents).some((e) => e.includes("only supported on mainnet")));
+});
+
+test("predictions.funding.nearIntents rejects duplicate raw map keys", async () => {
+  const body = mainnetCopy();
+  for (const vault of body.earn.vaults) delete vault.logo;
+  const text = JSON.stringify(body);
+  const needle = '"spotUsdcTokenId":"0x6d1e7cde53ba9467b783cb7c530ce054","midenAssets":{"usdcx":';
+  const firstIdx = text.indexOf(needle);
+  const secondIdx = text.indexOf(needle, firstIdx + 1);
+  assert.ok(secondIdx > firstIdx);
+  const predDupText =
+    text.slice(0, secondIdx) +
+    needle +
+    '{"assetId":"1cs_v1:miden:ft:0xe69e6ca6e39df1b10c1e5399399feb","faucetId":"0xe69e6ca6e39df1b10c1e5399399feb","decimals":6},"usdcx":' +
+    text.slice(secondIdx + needle.length);
+  const root = mkdtempSync(path.join(tmpdir(), "config-pred-dup-"));
+  try {
+    writeFileSync(path.join(root, "mainnet.json"), predDupText);
+    const result = await validateFile("mainnet.json", { root, smoke: false });
+    assert.ok(
+      result.errors.includes("predictions.funding.nearIntents.midenAssets repeats usdcx"),
+      JSON.stringify(result.errors),
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

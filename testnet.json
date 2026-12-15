@@ -1,6 +1,6 @@
 {
   "network": "testnet",
-  "version": 20,
+  "version": 24,
   "evm": {
     "chainId": 11155111
   },
@@ -68,7 +68,19 @@
     "bridgeOut": true,
     "relayDeposit": true,
     "openFullscreen": true,
-    "encryptedBackup": false
+    "encryptedBackup": false,
+    "perps": true,
+    "predictions": true,
+    "alertsPush": true
+  },
+  "alerts": {
+    "serviceUrl": "https://miden-alerts-push-testnet.wiktor-s-e3d.workers.dev",
+    "platforms": {
+      "ios": false,
+      "android": true,
+      "extension": false,
+      "desktop": false
+    }
   },
   "earn": {
     "vaults": [
@@ -79,6 +91,35 @@
         "protocol": "dummy-lending"
       }
     ]
+  },
+  "perps": {
+    "apiUrl": "https://api.hyperliquid-testnet.xyz",
+    "wsBaseUrl": "wss://api.hyperliquid-testnet.xyz/ws",
+    "isTestnet": true,
+    "platforms": {
+      "ios": true,
+      "android": true,
+      "extension": true,
+      "desktop": true
+    },
+    "maxBuilderFeeBps": 0,
+    "maxLeverage": 40,
+    "termsVersion": "1"
+  },
+  "predictions": {
+    "venue": "hyperliquid-hip4",
+    "apiUrl": "https://api.hyperliquid-testnet.xyz",
+    "wsBaseUrl": "wss://api.hyperliquid-testnet.xyz/ws",
+    "isTestnet": true,
+    "platforms": {
+      "ios": true,
+      "android": true,
+      "extension": true,
+      "desktop": true
+    },
+    "maxBuilderFeeBps": 0,
+    "minOrderNotionalUsd": 10,
+    "termsVersion": "1"
   },
   "geo": {
     "wallet": {
@@ -97,6 +138,52 @@
     "earn": {
       "block NY state": "yes",
       "block UK": "yes"
+    },
+    "perps": {
+      "block US": "yes",
+      "block PR": "yes",
+      "block VI": "yes",
+      "block GU": "yes",
+      "block AS": "yes",
+      "block MP": "yes",
+      "block UM": "yes",
+      "block UK": "yes",
+      "block CA": "yes",
+      "block BE": "yes",
+      "block FR": "yes",
+      "block HK": "yes",
+      "block CN": "yes",
+      "block SG": "yes",
+      "block JP": "yes",
+      "block SY": "yes",
+      "block MM": "yes"
+    },
+    "predictions": {
+      "block US": "yes",
+      "block PR": "yes",
+      "block VI": "yes",
+      "block GU": "yes",
+      "block AS": "yes",
+      "block MP": "yes",
+      "block UM": "yes",
+      "block UK": "yes",
+      "block CA": "yes",
+      "block BE": "yes",
+      "block FR": "yes",
+      "block HK": "yes",
+      "block CN": "yes",
+      "block SG": "yes",
+      "block JP": "yes",
+      "block SY": "yes",
+      "block MM": "yes",
+      "block AU": "yes",
+      "block IT": "yes",
+      "block PL": "yes",
+      "block CH": "yes",
+      "block TW": "yes",
+      "block TH": "yes",
+      "block NL": "yes",
+      "block PT": "yes"
     }
   },
   "bridge-providers": {

@@ -62,6 +62,10 @@ export const ZERO_EVM_ADDRESS = "0x0000000000000000000000000000000000000000";
 export const WARN_ONLY_LIVE_CHECK_NETWORKS = ["testnet"];
 
 const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+const USD_AMOUNT = /^(?:0|[1-9][0-9]{0,5})(?:\.[0-9]{1,6})?$/;
+export const PERPS_PLATFORMS = ["ios", "android", "extension", "desktop"];
+export const PREDICTION_VENUES = ["hyperliquid-hip4"];
+const SPOT_USDC_TOKEN_ID = /^0x[0-9a-fA-F]{32}$/;
 // The address an Epoch route names the chain's native coin with, as the Epoch allocator quotes it.
 export const EPOCH_NATIVE_TOKEN = "0x0000000000000000000000000000000000000000";
 const MIDEN_ACCOUNT_ID = /^0x[0-9a-fA-F]{30}$/;
@@ -217,11 +221,45 @@ function readUrl(section, label, field, allowLocalHttp, errors) {
   return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
 }
 
+function readWsUrl(section, label, field, allowLocalHttp, errors) {
+  const value = section[field];
+  if (value === undefined) return undefined;
+  const name = `${label}.${field}`;
+  if (typeof value !== "string") {
+    errors.push(`${name} must be a URL string`);
+    return undefined;
+  }
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    errors.push(`${name} is not a URL`);
+    return undefined;
+  }
+  const local =
+    url.protocol === "ws:" &&
+    (url.hostname === "127.0.0.1" || url.hostname === "localhost");
+  if (url.protocol !== "wss:" && !(allowLocalHttp && local)) {
+    errors.push(`${name} must use wss:`);
+    return undefined;
+  }
+  if (
+    url.username !== "" ||
+    url.password !== "" ||
+    url.search !== "" ||
+    url.hash !== ""
+  ) {
+    errors.push(`${name} must not carry credentials, a query or a fragment`);
+    return undefined;
+  }
+  return `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, "")}`;
+}
+
 /**
  * Place rules. Unknown phrases and features are errors here; the wallet skips a phrase or feature
  * it does not know yet. Same phrases as `src/lib/remote-config/geo.ts` in the wallet.
  */
-const GEO_FEATURES = ["wallet", "earn", "swap"];
+const GEO_FEATURES = ["wallet", "earn", "swap", "perps", "predictions"];
 const GEO_ALIASES = {
   "ny state": "US-NY",
   "new york": "US-NY",
@@ -302,6 +340,9 @@ export function parseBridgeConfigDetailed(body, network, options = {}) {
     "relayDeposit",
     "openFullscreen",
     "encryptedBackup",
+    "perps",
+    "predictions",
+    "alertsPush",
   ];
   for (const name of featureNames) {
     if (featuresIn[name] !== undefined && typeof featuresIn[name] !== "boolean")
@@ -562,6 +603,26 @@ export function parseBridgeConfigDetailed(body, network, options = {}) {
     options.allowLocalHttp === true,
     errors,
   );
+  const perps = readPerps(
+    body.perps,
+    featuresIn.perps === true,
+    network,
+    options.allowLocalHttp === true,
+    errors,
+  );
+  const predictions = readPredictions(
+    body.predictions,
+    featuresIn.predictions === true,
+    network,
+    options.allowLocalHttp === true,
+    errors,
+  );
+  const alerts = readAlerts(
+    body.alerts,
+    featuresIn.alertsPush === true,
+    options.allowLocalHttp === true,
+    errors,
+  );
   const onboarding = readSection(body, "onboarding", errors);
   if (
     onboarding.inviteOnly !== undefined &&
@@ -589,6 +650,9 @@ export function parseBridgeConfigDetailed(body, network, options = {}) {
             arcadeGcPurchase: featuresIn.arcadeGcPurchase === true,
             openFullscreen: featuresIn.openFullscreen !== false,
             encryptedBackup: featuresIn.encryptedBackup === true,
+            perps: featuresIn.perps === true,
+            predictions: featuresIn.predictions === true,
+            alertsPush: featuresIn.alertsPush === true,
           },
           "bridge-providers": providers,
           supportedEvmChains: chains,
@@ -602,6 +666,9 @@ export function parseBridgeConfigDetailed(body, network, options = {}) {
           ...(relay === undefined ? {} : { relay }),
           ...(backup === undefined ? {} : { backup }),
           ...(nearIntents === undefined ? {} : { nearIntents }),
+          ...(perps === undefined ? {} : { perps }),
+          ...(predictions === undefined ? {} : { predictions }),
+          ...(alerts === undefined ? {} : { alerts }),
         },
     errors,
     dropped,
@@ -969,21 +1036,9 @@ function readBackup(value, backupOn, errors) {
   return baseUrl === undefined ? undefined : { baseUrl };
 }
 
-/**
- * The wallet's NEAR Intents deposits (schema.ts nearIntents): the origin chains and tokens the
- * Receive tab offers, in order, each with the Miden tokens it can become. `midenAssets`, `chains`
- * and each chain's `tokens` are maps, and the order of their keys is the order the wallet shows. A
- * bad entry rejects the document. The section can be staged while `features.nearIntents` is off;
- * mainnet, the only network the wallet reads it on, requires it while the switch is on.
- */
-function readNearIntents(value, on, network, allowLocalHttp, errors) {
-  if (value === undefined) {
-    if (on && network === "mainnet")
-      errors.push("nearIntents is required while features.nearIntents is on");
-    return undefined;
-  }
+function readNearIntentsBody(value, labelPrefix, allowLocalHttp, errors) {
   if (!isRecord(value)) {
-    errors.push("nearIntents must be an object");
+    errors.push(`${labelPrefix} must be an object`);
     return undefined;
   }
   const before = errors.length;
@@ -1023,16 +1078,16 @@ function readNearIntents(value, on, network, allowLocalHttp, errors) {
   };
 
   if (value.serviceUrl === undefined)
-    errors.push("nearIntents.serviceUrl is required");
+    errors.push(`${labelPrefix}.serviceUrl is required`);
   const serviceUrl = readUrl(
     value,
-    "nearIntents",
+    labelPrefix,
     "serviceUrl",
     allowLocalHttp,
     errors,
   );
   if (typeof value.serviceUrl === "string" && value.serviceUrl.length > 512)
-    errors.push("nearIntents.serviceUrl must be at most 512 characters");
+    errors.push(`${labelPrefix}.serviceUrl must be at most 512 characters`);
 
   // No `appFees`: NEAR sets the fees up on the partner key, and the wallet does not read a fee list.
 
@@ -1042,10 +1097,10 @@ function readNearIntents(value, on, network, allowLocalHttp, errors) {
   const midenAssets = [];
   for (const [id, asset] of entries(
     value.midenAssets,
-    "nearIntents.midenAssets",
+    `${labelPrefix}.midenAssets`,
     MAX_NEAR_INTENTS_MIDEN_ASSETS,
   )) {
-    const label = `nearIntents.midenAssets.${id}`;
+    const label = `${labelPrefix}.midenAssets.${id}`;
     if (!NEAR_INTENTS_MIDEN_ASSET_KEY.test(id))
       errors.push(`${label} is not a Miden asset id`);
     if (!isRecord(asset)) {
@@ -1065,12 +1120,12 @@ function readNearIntents(value, on, network, allowLocalHttp, errors) {
       errors.push(`${label}.faucetId is required`);
     if (assetId !== undefined) {
       if (assetIds.has(assetId))
-        errors.push(`nearIntents names the asset ${assetId} twice`);
+        errors.push(`${labelPrefix} names the asset ${assetId} twice`);
       assetIds.add(assetId);
     }
     if (faucetId !== undefined) {
       if (faucetIds.has(faucetId))
-        errors.push(`nearIntents.midenAssets names the faucet ${faucetId} twice`);
+        errors.push(`${labelPrefix}.midenAssets names the faucet ${faucetId} twice`);
       faucetIds.add(faucetId);
     }
     midenAssets.push({ id, assetId, faucetId, decimals: decimals(asset, label) });
@@ -1080,10 +1135,10 @@ function readNearIntents(value, on, network, allowLocalHttp, errors) {
   const chains = [];
   for (const [id, chain] of entries(
     value.chains,
-    "nearIntents.chains",
+    `${labelPrefix}.chains`,
     MAX_NEAR_INTENTS_CHAINS,
   )) {
-    const label = `nearIntents.chains.${id}`;
+    const label = `${labelPrefix}.chains.${id}`;
     if (!NEAR_INTENTS_CHAIN_KEY.test(id) || id === "miden")
       errors.push(`${label} is not an origin chain id`);
     if (!isRecord(chain)) {
@@ -1119,7 +1174,7 @@ function readNearIntents(value, on, network, allowLocalHttp, errors) {
       const assetId = text(token, "assetId", tokenLabel, 256);
       if (assetId !== undefined) {
         if (assetIds.has(assetId))
-          errors.push(`nearIntents names the asset ${assetId} twice`);
+          errors.push(`${labelPrefix} names the asset ${assetId} twice`);
         assetIds.add(assetId);
       }
       const contractAddress =
@@ -1139,7 +1194,7 @@ function readNearIntents(value, on, network, allowLocalHttp, errors) {
         for (const output of outputs)
           if (typeof output !== "string" || !midenIds.has(output))
             errors.push(
-              `${tokenLabel}.miden names ${JSON.stringify(output)}, which nearIntents.midenAssets does not have`,
+              `${tokenLabel}.miden names ${JSON.stringify(output)}, which ${labelPrefix}.midenAssets does not have`,
             );
         if (new Set(outputs).size !== outputs.length)
           errors.push(`${tokenLabel}.miden names a Miden asset twice`);
@@ -1254,6 +1309,445 @@ function readRelayMaxFee(value, errors) {
     maxFee[address] = amount;
   }
   return maxFee;
+}
+
+/**
+ * The wallet's NEAR Intents deposits (schema.ts nearIntents): the origin chains and tokens the
+ * Receive tab offers, in order, each with the Miden tokens it can become. `midenAssets`, `chains`
+ * and each chain's `tokens` are maps, and the order of their keys is the order the wallet shows. A
+ * bad entry rejects the document. The section can be staged while `features.nearIntents` is off;
+ * mainnet, the only network the wallet reads it on, requires it while the switch is on.
+ */
+function readNearIntents(value, on, network, allowLocalHttp, errors) {
+  if (value === undefined) {
+    if (on && network === "mainnet")
+      errors.push("nearIntents is required while features.nearIntents is on");
+    return undefined;
+  }
+  return readNearIntentsBody(value, "nearIntents", allowLocalHttp, errors);
+}
+
+function readNonZeroEvmAddress(section, label, field, errors) {
+  if (section[field] === undefined) {
+    errors.push(`${label}.${field} is required`);
+    return undefined;
+  }
+  const address = readPattern(
+    section,
+    label,
+    field,
+    EVM_ADDRESS,
+    "a 20-byte 0x address",
+    errors,
+  );
+  if (address === ZERO_EVM_ADDRESS) {
+    errors.push(`${label}.${field} must not be the zero address`);
+    return undefined;
+  }
+  return address;
+}
+
+function readPerpsRelay(value, label, errors) {
+  if (!isRecord(value)) {
+    errors.push(`${label} must be an object`);
+    return undefined;
+  }
+  const before = errors.length;
+  if (value.baseUrl === undefined) errors.push(`${label}.baseUrl is required`);
+  if (typeof value.baseUrl === "string" && /[?#]/.test(value.baseUrl))
+    errors.push(`${label}.baseUrl must not carry credentials, a query or a fragment`);
+  if (typeof value.baseUrl === "string" && value.baseUrl.endsWith("/"))
+    errors.push(`${label}.baseUrl must not end with a slash`);
+  const baseUrl = readUrl(value, label, "baseUrl", false, errors);
+  const executor = readNonZeroEvmAddress(value, label, "executor", errors);
+
+  let calibur;
+  if (!isRecord(value.calibur)) {
+    errors.push(`${label}.calibur must be an object`);
+  } else {
+    const cLabel = `${label}.calibur`;
+    const address = readNonZeroEvmAddress(value.calibur, cLabel, "address", errors);
+    if (value.calibur.runtimeHash === undefined)
+      errors.push(`${cLabel}.runtimeHash is required`);
+    const runtimeHash = readPattern(
+      value.calibur,
+      cLabel,
+      "runtimeHash",
+      BYTES32,
+      "a 32-byte 0x hash",
+      errors,
+    );
+    const domainName = readGuardianLabel(
+      value.calibur,
+      cLabel,
+      "domainName",
+      errors,
+    );
+    if (
+      typeof domainName === "string" &&
+      domainName.length > MAX_RELAY_DOMAIN_NAME_LENGTH
+    ) {
+      errors.push(
+        `${cLabel}.domainName must be at most ${MAX_RELAY_DOMAIN_NAME_LENGTH} characters`,
+      );
+    }
+    const domainVersion = readGuardianLabel(
+      value.calibur,
+      cLabel,
+      "domainVersion",
+      errors,
+    );
+    if (
+      typeof domainVersion === "string" &&
+      domainVersion.length > MAX_RELAY_DOMAIN_VERSION_LENGTH
+    ) {
+      errors.push(
+        `${cLabel}.domainVersion must be at most ${MAX_RELAY_DOMAIN_VERSION_LENGTH} characters`,
+      );
+    }
+    calibur = { address, runtimeHash, domainName, domainVersion };
+  }
+
+  if (value.maxFee !== undefined) {
+    if (!isRecord(value.maxFee)) {
+      errors.push(`${label}.maxFee must be an object`);
+    } else {
+      for (const tier of ["l1", "l2"]) {
+        const raw = value.maxFee[tier];
+        if (raw === undefined) continue;
+        if (typeof raw !== "string" || !USD_AMOUNT.test(raw)) {
+          errors.push(`${label}.maxFee.${tier} must be a USD decimal string`);
+        } else {
+          const [whole, fraction = ""] = raw.split(".");
+          if (Number(whole) * 1_000_000 + Number(fraction.padEnd(6, "0")) <= 0) {
+            errors.push(`${label}.maxFee.${tier} must be greater than zero`);
+          }
+        }
+      }
+    }
+  }
+
+  let feeRecipient;
+  if (value.feeRecipient !== undefined) {
+    feeRecipient = readNonZeroEvmAddress(value, label, "feeRecipient", errors);
+  }
+
+  if (errors.length > before) return undefined;
+  return {
+    baseUrl,
+    executor,
+    calibur,
+    ...(value.maxFee === undefined ? {} : { maxFee: value.maxFee }),
+    ...(feeRecipient === undefined ? {} : { feeRecipient }),
+  };
+}
+
+/**
+ * Shared HyperCore market configuration parser (`perps` and `predictions`, schema.ts readPerps /
+ * readPredictions): unlike `earn` and `backup`, either section may stay in place while its feature
+ * flag is off so Close-Only / Withdraw-Only Safe Mode continues to function for open exposure.
+ */
+function readPlatforms(value, label, errors) {
+  const platforms = {};
+  if (value !== undefined && !isRecord(value)) {
+    errors.push(`${label} must be an object`);
+  } else {
+    for (const platform of PERPS_PLATFORMS) {
+      const enabled = value?.[platform];
+      if (enabled !== undefined && typeof enabled !== "boolean")
+        errors.push(`${label}.${platform} must be boolean`);
+      platforms[platform] = enabled !== false;
+    }
+  }
+  return platforms;
+}
+
+function readAlerts(value, enabled, allowLocalHttp, errors) {
+  if (value === undefined) {
+    if (enabled) errors.push("alerts is required while features.alertsPush is on");
+    return undefined;
+  }
+  if (!isRecord(value)) {
+    errors.push("alerts must be an object");
+    return undefined;
+  }
+  if (value.serviceUrl === undefined) errors.push("alerts.serviceUrl is required");
+  if (isRecord(value.platforms)) {
+    for (const platform of Object.keys(value.platforms)) {
+      if (!PERPS_PLATFORMS.includes(platform))
+        errors.push(`alerts.platforms.${platform} is not a supported platform`);
+    }
+  }
+  return {
+    serviceUrl: readUrl(value, "alerts", "serviceUrl", allowLocalHttp, errors),
+    platforms: readPlatforms(value.platforms, "alerts.platforms", errors),
+  };
+}
+
+function readHyperCoreMarket(
+  feature,
+  value,
+  featureOn,
+  network,
+  allowLocalHttp,
+  errors,
+  parseExtra,
+) {
+  if (value === undefined) {
+    if (featureOn)
+      errors.push(`${feature} is required while features.${feature} is on`);
+    return undefined;
+  }
+  if (!isRecord(value)) {
+    errors.push(`${feature} must be an object`);
+    return undefined;
+  }
+  const before = errors.length;
+  if (value.apiUrl === undefined) errors.push(`${feature}.apiUrl is required`);
+  const apiUrl = readUrl(value, feature, "apiUrl", allowLocalHttp, errors);
+  if (typeof value.apiUrl === "string" && value.apiUrl.length > 512)
+    errors.push(`${feature}.apiUrl must be at most 512 characters`);
+
+  if (value.wsBaseUrl === undefined)
+    errors.push(`${feature}.wsBaseUrl is required`);
+  const wsBaseUrl = readWsUrl(
+    value,
+    feature,
+    "wsBaseUrl",
+    allowLocalHttp,
+    errors,
+  );
+  if (typeof value.wsBaseUrl === "string" && value.wsBaseUrl.length > 512)
+    errors.push(`${feature}.wsBaseUrl must be at most 512 characters`);
+
+  if (value.isTestnet !== undefined && typeof value.isTestnet !== "boolean")
+    errors.push(`${feature}.isTestnet must be boolean`);
+
+  const platforms = readPlatforms(value.platforms, `${feature}.platforms`, errors);
+
+  const maxBuilderFeeBps =
+    value.maxBuilderFeeBps === undefined ? 0 : value.maxBuilderFeeBps;
+  if (
+    !Number.isSafeInteger(maxBuilderFeeBps) ||
+    maxBuilderFeeBps < 0 ||
+    maxBuilderFeeBps > 100
+  ) {
+    errors.push(`${feature}.maxBuilderFeeBps must be an integer from 0 to 100`);
+  }
+  let builderAddress;
+  if (value.builderAddress !== undefined) {
+    builderAddress = readNonZeroEvmAddress(
+      value,
+      feature,
+      "builderAddress",
+      errors,
+    );
+  }
+  if (
+    Number.isSafeInteger(maxBuilderFeeBps) &&
+    maxBuilderFeeBps > 0 &&
+    builderAddress === undefined &&
+    value.builderAddress === undefined
+  ) {
+    errors.push(
+      `${feature}.builderAddress is required when ${feature}.maxBuilderFeeBps is above zero`,
+    );
+  }
+
+  const extraFields = parseExtra(value, errors);
+
+  if (
+    typeof value.termsVersion !== "string" ||
+    value.termsVersion.length < 1 ||
+    value.termsVersion.length > 32 ||
+    CONTROL_CHARACTER.test(value.termsVersion)
+  ) {
+    errors.push(
+      `${feature}.termsVersion must be 1 to 32 characters with no control character`,
+    );
+  }
+
+  const requireSpotUsdcTokenId = feature === "predictions";
+  let funding;
+  if (value.funding !== undefined) {
+    if (!isRecord(value.funding)) {
+      errors.push(`${feature}.funding must be an object`);
+    } else {
+      let nearIntents;
+      if (value.funding.nearIntents !== undefined) {
+        if (network !== "mainnet") {
+          errors.push(
+            `${feature}.funding.nearIntents is only supported on mainnet`,
+          );
+        } else {
+          const niLabel = `${feature}.funding.nearIntents`;
+          nearIntents = readNearIntentsBody(
+            value.funding.nearIntents,
+            niLabel,
+            allowLocalHttp,
+            errors,
+          );
+          if (isRecord(value.funding.nearIntents)) {
+            const spotUsdcTokenId = value.funding.nearIntents.spotUsdcTokenId;
+            if (requireSpotUsdcTokenId) {
+              if (spotUsdcTokenId === undefined) {
+                errors.push(`${niLabel}.spotUsdcTokenId is required`);
+              } else if (
+                typeof spotUsdcTokenId !== "string" ||
+                !SPOT_USDC_TOKEN_ID.test(spotUsdcTokenId)
+              ) {
+                errors.push(
+                  `${niLabel}.spotUsdcTokenId must be a 32-hex-digit 0x token id`,
+                );
+              } else if (nearIntents) {
+                nearIntents = {
+                  ...nearIntents,
+                  spotUsdcTokenId: spotUsdcTokenId.toLowerCase(),
+                };
+              }
+            } else if (
+              spotUsdcTokenId !== undefined &&
+              (typeof spotUsdcTokenId !== "string" ||
+                spotUsdcTokenId.length < 1 ||
+                spotUsdcTokenId.length > 128 ||
+                CONTROL_CHARACTER.test(spotUsdcTokenId))
+            ) {
+              errors.push(
+                `${niLabel}.spotUsdcTokenId must be 1 to 128 characters with no control character`,
+              );
+            } else if (nearIntents && spotUsdcTokenId !== undefined) {
+              nearIntents = { ...nearIntents, spotUsdcTokenId };
+            }
+          }
+        }
+      }
+      let cctp;
+      if (value.funding.cctp !== undefined) {
+        const cLabel = `${feature}.funding.cctp`;
+        const c = value.funding.cctp;
+        if (!isRecord(c)) {
+          errors.push(`${cLabel} must be an object`);
+        } else {
+          if (!Number.isSafeInteger(c.chainId) || c.chainId <= 0) {
+            errors.push(`${cLabel}.chainId must be a positive safe integer`);
+          }
+          const usdc = readNonZeroEvmAddress(c, cLabel, "usdc", errors);
+          const tokenMessengerWithFees = readNonZeroEvmAddress(
+            c,
+            cLabel,
+            "tokenMessengerWithFees",
+            errors,
+          );
+          const cctpForwarder = readNonZeroEvmAddress(
+            c,
+            cLabel,
+            "cctpForwarder",
+            errors,
+          );
+          const bridge2 = readNonZeroEvmAddress(c, cLabel, "bridge2", errors);
+          if (
+            !Number.isSafeInteger(c.hyperEvmDomain) ||
+            c.hyperEvmDomain < 0 ||
+            c.hyperEvmDomain > 0xffffffff
+          ) {
+            errors.push(`${cLabel}.hyperEvmDomain must be uint32`);
+          }
+          const relay =
+            c.relay === undefined
+              ? undefined
+              : readPerpsRelay(c.relay, `${cLabel}.relay`, errors);
+          cctp = {
+            chainId: c.chainId,
+            usdc,
+            tokenMessengerWithFees,
+            cctpForwarder,
+            bridge2,
+            hyperEvmDomain: c.hyperEvmDomain,
+            ...(relay === undefined ? {} : { relay }),
+          };
+        }
+      }
+      if (nearIntents !== undefined || cctp !== undefined) {
+        funding = {
+          ...(nearIntents === undefined ? {} : { nearIntents }),
+          ...(cctp === undefined ? {} : { cctp }),
+        };
+      }
+    }
+  }
+
+  if (errors.length > before) return undefined;
+  return {
+    apiUrl,
+    wsBaseUrl,
+    isTestnet: value.isTestnet === true,
+    platforms,
+    maxBuilderFeeBps,
+    ...(builderAddress === undefined ? {} : { builderAddress }),
+    ...extraFields,
+    termsVersion: value.termsVersion,
+    ...(funding === undefined ? {} : { funding }),
+  };
+}
+
+function readPerps(value, perpsOn, network, allowLocalHttp, errors) {
+  return readHyperCoreMarket(
+    "perps",
+    value,
+    perpsOn,
+    network,
+    allowLocalHttp,
+    errors,
+    (v, errs) => {
+      const maxLeverage = v.maxLeverage === undefined ? 40 : v.maxLeverage;
+      if (
+        !Number.isSafeInteger(maxLeverage) ||
+        maxLeverage < 1 ||
+        maxLeverage > 100
+      ) {
+        errs.push("perps.maxLeverage must be an integer from 1 to 100");
+      }
+      return { maxLeverage };
+    },
+  );
+}
+
+function readPredictions(
+  value,
+  predictionsOn,
+  network,
+  allowLocalHttp,
+  errors,
+) {
+  return readHyperCoreMarket(
+    "predictions",
+    value,
+    predictionsOn,
+    network,
+    allowLocalHttp,
+    errors,
+    (v, errs) => {
+      const venue = v.venue === undefined ? "hyperliquid-hip4" : v.venue;
+      if (typeof venue !== "string" || !PREDICTION_VENUES.includes(venue)) {
+        errs.push(
+          `predictions.venue must be one of ${PREDICTION_VENUES.join(", ")}`,
+        );
+      }
+      const minOrderNotionalUsd =
+        v.minOrderNotionalUsd === undefined ? 10 : v.minOrderNotionalUsd;
+      if (
+        typeof minOrderNotionalUsd !== "number" ||
+        !Number.isFinite(minOrderNotionalUsd) ||
+        minOrderNotionalUsd < 1 ||
+        minOrderNotionalUsd > 1000
+      ) {
+        errs.push(
+          "predictions.minOrderNotionalUsd must be a number from 1 to 1000",
+        );
+      }
+      return { venue, minOrderNotionalUsd };
+    },
+  );
 }
 
 /**
@@ -1515,6 +2009,13 @@ export function plannedChecks(config, { publishedGuardians = [] } = {}) {
     });
   const service = (key, url, healthy) =>
     add({ key, kind: "http", url, healthy });
+  if (config.features.alertsPush && config.alerts) {
+    service(
+      "alerts-push",
+      `${config.alerts.serviceUrl}/healthz`,
+      (body) => body?.ok === true && body.service === "alerts-push",
+    );
+  }
   for (const [name, chain] of Object.entries(config.supportedEvmChains)) {
     for (const [kind, bridge] of Object.entries(chain.bridges)) {
       if (!bridge.depositEnabled && !bridge.withdrawalEnabled) continue;
@@ -2138,6 +2639,27 @@ export async function validateFile(
         (key) => `nearIntents.chains.${chain.id}.tokens repeats ${key}`,
       ),
     ),
+    ...["perps", "predictions"].flatMap((section) => [
+      ...["midenAssets", "chains"].flatMap((map) =>
+        duplicateKeys(text, [section, "funding", "nearIntents", map]).map(
+          (key) => `${section}.funding.nearIntents.${map} repeats ${key}`,
+        ),
+      ),
+      ...(parsed.config[section]?.funding?.nearIntents?.chains ?? []).flatMap(
+        (chain) =>
+          duplicateKeys(text, [
+            section,
+            "funding",
+            "nearIntents",
+            "chains",
+            chain.id,
+            "tokens",
+          ]).map(
+            (key) =>
+              `${section}.funding.nearIntents.chains.${chain.id}.tokens repeats ${key}`,
+          ),
+      ),
+    ]),
     ...duplicateKeys(text, [])
       .filter((key) => key === "geo" || key === "relay")
       .map((key) => `document repeats ${key}`),
