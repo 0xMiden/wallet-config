@@ -269,6 +269,34 @@ ignores it; this includes `chains`, the per-chain list of an older shape.
 batch only for that Calibur contract and that executor. Change them only together
 with the relay service that uses them.
 
+## Deposit page
+
+`deposit` selects the form of the wallet's Deposit page. The page has two forms:
+`connect-wallet` connects an external EVM wallet, and `deposit-address` shows the
+account's relay deposit address.
+
+```json
+"deposit": {
+  "defaultMode": "connect-wallet",
+  "userSelectable": true
+}
+```
+
+| Field            | Meaning                                                                                                                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `defaultMode`    | Required. `connect-wallet` or `deposit-address`: the form of a user who did not select one.                                                                                          |
+| `userSelectable` | Required. A boolean. `true` shows the row "Deposit without connecting a wallet" in Settings > Advanced, and the choice of the user then applies. `false` hides the row, and `defaultMode` applies to every user. |
+
+The section is optional. Without it the form is `connect-wallet` and the row is
+hidden. When the section is there, both fields are required. An unknown key is
+ignored, as the wallet ignores it, and a key that the section repeats in the
+source text is refused.
+
+The section does not need the relay. An account with no relay deposit address
+(the relay is off, or the wallet does not have the account's address) gets the
+`connect-wallet` form whatever the section says. So `deposit-address` has an
+effect only while `features.relayDeposit` is true.
+
 ## Encrypted backup
 
 `backup.baseUrl` is the base URL of the wallet's encrypted multi-device backup

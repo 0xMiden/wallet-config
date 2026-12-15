@@ -17,6 +17,7 @@ import {
   EPOCH_NATIVE_TOKEN,
   EVM_RPCS,
   MAX_EARN_VAULT_LOGO_BYTES,
+  DEPOSIT_MODES,
   earnLogoErrors,
   evmRpc,
   keccak256,
@@ -783,6 +784,72 @@ test("relay keys repeated in the source are refused before JSON loses them", asy
         assert.ok(result.errors.includes(expected), JSON.stringify(result.errors));
       });
     writeFileSync(path.join(root, "testnet.json"), `${prefix},"relay":{${section}}}`);
+    assert.deepEqual(
+      (await validateFile("testnet.json", { root, smoke: false })).errors,
+      [],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("reads the deposit section, and gives none when the document has none", () => {
+  const body = relayFixture();
+  assert.equal("deposit" in parseBridgeConfig(body, "testnet"), false);
+  for (const defaultMode of DEPOSIT_MODES)
+    for (const userSelectable of [true, false]) {
+      const parsed = parseBridgeConfigDetailed(
+        // An unknown key is ignored, as the wallet ignores it.
+        { ...body, deposit: { defaultMode, userSelectable, later: 1 } },
+        "testnet",
+      );
+      assert.deepEqual(parsed.errors, []);
+      assert.deepEqual(parsed.config.deposit, { defaultMode, userSelectable });
+    }
+});
+
+test("the deposit section does not need the relay", () => {
+  const body = relayFixture();
+  delete body.relay;
+  delete body.features.relayDeposit;
+  body.deposit = { defaultMode: "deposit-address", userSelectable: false };
+  assert.deepEqual(errors(body), []);
+});
+
+test("reports the reason each bad deposit fixture names", () => {
+  const root = new URL("./fixtures/bad/", import.meta.url);
+  const names = readdirSync(root).filter((file) => file.startsWith("deposit-"));
+  assert.equal(names.length, 6);
+  for (const name of names) {
+    const { _expect, ...body } = JSON.parse(readFileSync(new URL(name, root)));
+    const found = errors(body);
+    assert.ok(found.includes(_expect), `${name}: ${found}`);
+  }
+});
+
+test("deposit keys repeated in the source are refused before JSON loses them", async (t) => {
+  const prefix = JSON.stringify(relayFixture()).slice(0, -1);
+  const section = '"defaultMode":"connect-wallet","userSelectable":true';
+  const cases = [
+    [`"deposit":{${section}},"deposit":{${section}}`, "document repeats deposit"],
+    [
+      `"deposit":{${section},"defaultMode":"deposit-address"}`,
+      "deposit repeats defaultMode",
+    ],
+    [
+      `"deposit":{${section},"userSelectable":false}`,
+      "deposit repeats userSelectable",
+    ],
+  ];
+  const root = mkdtempSync(path.join(tmpdir(), "config-deposit-test-"));
+  try {
+    for (const [text, expected] of cases)
+      await t.test(expected, async () => {
+        writeFileSync(path.join(root, "testnet.json"), `${prefix},${text}}`);
+        const result = await validateFile("testnet.json", { root, smoke: false });
+        assert.ok(result.errors.includes(expected), JSON.stringify(result.errors));
+      });
+    writeFileSync(path.join(root, "testnet.json"), `${prefix},"deposit":{${section}}}`);
     assert.deepEqual(
       (await validateFile("testnet.json", { root, smoke: false })).errors,
       [],

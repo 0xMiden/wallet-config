@@ -58,6 +58,8 @@ export const MAX_RELAY_DOMAIN_NAME_LENGTH = 32;
 export const MAX_RELAY_DOMAIN_VERSION_LENGTH = 16;
 /** The address that names no account: the relay refuses it for an address that gets authority or funds. */
 export const ZERO_EVM_ADDRESS = "0x0000000000000000000000000000000000000000";
+/** The forms of the wallet's Deposit page (schema.ts DEPOSIT_MODES). */
+export const DEPOSIT_MODES = ["connect-wallet", "deposit-address"];
 /** The networks whose failed live checks are warnings; on the others they fail the document. */
 export const WARN_ONLY_LIVE_CHECK_NETWORKS = ["testnet"];
 
@@ -591,6 +593,7 @@ export function parseBridgeConfigDetailed(body, network, options = {}) {
     featuresIn.relayDeposit === true,
     errors,
   );
+  const deposit = readDeposit(body.deposit, errors);
   const backup = readBackup(
     body.backup,
     featuresIn.encryptedBackup === true,
@@ -664,6 +667,7 @@ export function parseBridgeConfigDetailed(body, network, options = {}) {
           ...(earn === undefined ? {} : { earn }),
           ...(arcade === undefined ? {} : { arcade }),
           ...(relay === undefined ? {} : { relay }),
+          ...(deposit === undefined ? {} : { deposit }),
           ...(backup === undefined ? {} : { backup }),
           ...(nearIntents === undefined ? {} : { nearIntents }),
           ...(perps === undefined ? {} : { perps }),
@@ -997,6 +1001,40 @@ function readRelay(value, relayOn, errors) {
     calibur: { address, runtimeHash, domainName, domainVersion },
     maxFee,
     ...(feeRecipient === undefined ? {} : { feeRecipient }),
+  };
+}
+
+/**
+ * The form of the wallet's Deposit page (schema.ts readDeposit): `defaultMode` is the form that a user
+ * gets who did not select one, and `userSelectable` says whether Settings shows the row that changes
+ * it. The section is optional. When it is there, both fields are required, and `userSelectable` is a
+ * strict boolean. An unknown key is ignored, as the wallet ignores it. A bad section rejects the
+ * document. The section does not need the relay: an account with no relay deposit address gets the
+ * `connect-wallet` form whatever the section says.
+ */
+function readDeposit(value, errors) {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) {
+    errors.push("deposit must be an object");
+    return undefined;
+  }
+  const before = errors.length;
+  if (value.defaultMode === undefined) {
+    errors.push("deposit.defaultMode is required");
+  } else if (!DEPOSIT_MODES.includes(value.defaultMode)) {
+    errors.push(
+      `deposit.defaultMode must be one of ${DEPOSIT_MODES.join(", ")}`,
+    );
+  }
+  if (value.userSelectable === undefined) {
+    errors.push("deposit.userSelectable is required");
+  } else if (typeof value.userSelectable !== "boolean") {
+    errors.push("deposit.userSelectable must be boolean");
+  }
+  if (errors.length > before) return undefined;
+  return {
+    defaultMode: value.defaultMode,
+    userSelectable: value.userSelectable,
   };
 }
 
@@ -2661,8 +2699,11 @@ export async function validateFile(
       ),
     ]),
     ...duplicateKeys(text, [])
-      .filter((key) => key === "geo" || key === "relay")
+      .filter((key) => key === "geo" || key === "relay" || key === "deposit")
       .map((key) => `document repeats ${key}`),
+    ...duplicateKeys(text, ["deposit"]).map(
+      (key) => `deposit repeats ${key}`,
+    ),
     // JSON parsing keeps only the last of a repeated key, so a repeated executor, Calibur pin or fee
     // token would pass unseen.
     ...RELAY_OBJECTS.flatMap((target) =>
