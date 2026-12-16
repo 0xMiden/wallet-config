@@ -1,6 +1,6 @@
 {
   "network": "mainnet",
-  "version": 30,
+  "version": 31,
   "limits": {
     "bridgeInMaxBalanceUsd": 1232.462
   },
@@ -55,6 +55,7 @@
     "nearIntents": true,
     "arcadeGcPurchase": true,
     "openFullscreen": false,
+    "relayDeposit": true,
     "encryptedBackup": true,
     "perps": false,
     "predictions": false,
@@ -580,5 +581,19 @@
         }
       }
     }
+  },
+  "relay": {
+    "baseUrl": "https://miden-evm-relay.utkarsh-s.workers.dev",
+    "executor": "0x4e6cddf48dcab240686f82306d2e793d148efd73",
+    "calibur": {
+      "address": "0x000000009b1d0af20d8c6d0a44e162d11f9b8f00",
+      "runtimeHash": "0x7fa1bd2edb51499cb83a324acd9d0f35b31774cf8894e26fc13ac0474f4f57a4",
+      "domainName": "Calibur",
+      "domainVersion": "1.0.0"
+    }
+  },
+  "deposit": {
+    "defaultMode": "connect-wallet",
+    "userSelectable": true
   }
 }

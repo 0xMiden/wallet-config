@@ -1,0 +1,1 @@
+{"_expect": "deposit must be an object", "network": "testnet", "version": 1, "features": {}, "supportedEvmChains": {"sepolia": {"chainId": 11155111, "bridges": {}}}, "deposit": []}
