@@ -1,6 +1,6 @@
 {
   "network": "testnet",
-  "version": 24,
+  "version": 25,
   "evm": {
     "chainId": 11155111
   },
@@ -71,7 +71,8 @@
     "encryptedBackup": false,
     "perps": true,
     "predictions": true,
-    "alertsPush": true
+    "alertsPush": true,
+    "burnerShield": false
   },
   "alerts": {
     "serviceUrl": "https://miden-alerts-push-testnet.wiktor-s-e3d.workers.dev",

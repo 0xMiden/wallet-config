@@ -23,10 +23,11 @@ the solver's `/v2/pairs` endpoint.
 ## Bridge configuration
 
 `features` keeps the switches `earn`, `fastBridge`, `bridgeIn`, `bridgeOut`,
-`nearIntents`, `arcadeGcPurchase`, `relayDeposit`, `encryptedBackup`, `perps`, `predictions`, `alertsPush`, and `openFullscreen`. `openFullscreen` defaults
+`nearIntents`, `arcadeGcPurchase`, `relayDeposit`, `encryptedBackup`, `perps`, `predictions`, `alertsPush`, `burnerShield`, and `openFullscreen`. `openFullscreen` defaults
 to `true`; set it to `false` to hide the extension's “Open fullscreen” launcher
 without disabling fullscreen routes. Each value must be a boolean; an omitted
-`nearIntents`, `arcadeGcPurchase`, `relayDeposit`, `encryptedBackup`, `perps`, `predictions`, or `alertsPush` defaults to `false`. `arcadeGcPurchase`
+`nearIntents`, `arcadeGcPurchase`, `relayDeposit`, `encryptedBackup`, `perps`, `predictions`, `alertsPush`, or `burnerShield` defaults to `false`. `burnerShield`
+turns on Browser Burner Shield (disabled by default on every network). `arcadeGcPurchase`
 turns on buying Game Coins in Arcade and requires the `arcade` section (see
 [Arcade GC sale](#arcade-gc-sale)). `relayDeposit` turns on the deposit-address
 relay and requires the `relay` section (see [Deposit-address relay](#deposit-address-relay)). `encryptedBackup` turns on the encrypted

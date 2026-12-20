@@ -1,6 +1,6 @@
 {
   "network": "devnet",
-  "version": 8,
+  "version": 9,
   "features": {
     "earn": false,
     "fastBridge": false,
@@ -9,7 +9,8 @@
     "openFullscreen": true,
     "encryptedBackup": false,
     "perps": false,
-    "predictions": false
+    "predictions": false,
+    "burnerShield": false
   },
   "geo": {
     "wallet": {

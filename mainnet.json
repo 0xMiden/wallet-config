@@ -1,6 +1,6 @@
 {
   "network": "mainnet",
-  "version": 31,
+  "version": 32,
   "limits": {
     "bridgeInMaxBalanceUsd": 1232.462
   },
@@ -59,7 +59,8 @@
     "encryptedBackup": true,
     "perps": false,
     "predictions": false,
-    "alertsPush": true
+    "alertsPush": true,
+    "burnerShield": false
   },
   "alerts": {
     "serviceUrl": "https://miden-alerts-push-mainnet.wiktor-s-e3d.workers.dev",
