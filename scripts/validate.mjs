@@ -345,6 +345,7 @@ export function parseBridgeConfigDetailed(body, network, options = {}) {
     "perps",
     "predictions",
     "alertsPush",
+    "burnerShield",
   ];
   for (const name of featureNames) {
     if (featuresIn[name] !== undefined && typeof featuresIn[name] !== "boolean")
@@ -656,6 +657,7 @@ export function parseBridgeConfigDetailed(body, network, options = {}) {
             perps: featuresIn.perps === true,
             predictions: featuresIn.predictions === true,
             alertsPush: featuresIn.alertsPush === true,
+            burnerShield: featuresIn.burnerShield === true,
           },
           "bridge-providers": providers,
           supportedEvmChains: chains,

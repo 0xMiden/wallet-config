@@ -586,6 +586,7 @@ test("preserves the published feature keys and validates their boolean values", 
     perps: true,
     predictions: true,
     alertsPush: true,
+    burnerShield: false,
   });
   for (const name of Object.keys(source.features)) {
     const body = copy();
@@ -2590,4 +2591,25 @@ test("predictions.funding.nearIntents rejects duplicate raw map keys", async () 
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("burnerShield defaults off and only accepts boolean overrides", () => {
+  const body = copy();
+  delete body.features.burnerShield;
+  assert.equal(
+    parseBridgeConfigDetailed(body, "testnet").config.features.burnerShield,
+    false,
+  );
+  body.features.burnerShield = false;
+  assert.equal(
+    parseBridgeConfigDetailed(body, "testnet").config.features.burnerShield,
+    false,
+  );
+  body.features.burnerShield = true;
+  assert.equal(
+    parseBridgeConfigDetailed(body, "testnet").config.features.burnerShield,
+    true,
+  );
+  body.features.burnerShield = "true";
+  assert.ok(errors(body).includes("features.burnerShield must be boolean"));
 });
