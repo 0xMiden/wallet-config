@@ -594,7 +594,7 @@
     }
   },
   "deposit": {
-    "defaultMode": "connect-wallet",
+    "defaultMode": "deposit-address",
     "userSelectable": true
   }
 }
