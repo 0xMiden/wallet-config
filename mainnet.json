@@ -591,7 +591,8 @@
       "runtimeHash": "0x7fa1bd2edb51499cb83a324acd9d0f35b31774cf8894e26fc13ac0474f4f57a4",
       "domainName": "Calibur",
       "domainVersion": "1.0.0"
-    }
+    },
+    "maxFee": { "l1": "1.00" }
   },
   "deposit": {
     "defaultMode": "deposit-address",
