@@ -82,9 +82,10 @@ const GUARDIAN_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const GUARDIAN_COMMITMENT = /^0x[0-9a-fA-F]{64}$/;
 // A keccak256 hash, such as the Calibur runtime code hash: a 32-byte 0x word.
 const BYTES32 = /^0x[0-9a-fA-F]{64}$/;
-// A uint256 above zero as a decimal string, with no sign and no leading zero.
-const POSITIVE_DECIMAL = /^[1-9][0-9]*$/;
-const UINT256_LIMIT = 2n ** 256n;
+// The relay fee limits of a document that gives none, in micro-dollars: 0.50 USD on an L1 chain (Ethereum
+// and Sepolia) and 0.05 USD on every other chain. The same values as the wallet's DEFAULT_RELAY_MAX_FEE.
+const DEFAULT_RELAY_MAX_FEE = { l1: 500_000, l2: 50_000 };
+const RELAY_MAX_FEE_KEYS = ["l1", "l2"];
 // C0 controls, DEL and C1 controls: none belongs in a line of text the wallet shows.
 const CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f]/;
 // An Earn vault id: a lower-case letter, then lower-case letters, digits and hyphens.
@@ -1315,38 +1316,44 @@ function readNonZeroAddress(section, label, field, errors) {
 }
 
 /**
- * The highest fee the wallet accepts per fee token, keyed by the token address (the zero address is the
- * chain's native coin), as a positive uint256 decimal string: a JSON number loses precision above 2^53.
- * Optional, and can be empty. Two keys that differ only in letter case are ambiguous and refused; a key
+ * A USD amount above zero as a decimal string, in micro-dollars (1 USD is 1,000,000), as the wallet reads
+ * it (schema.ts usdMicro). Undefined for a value that is not such an amount; a JSON number is refused.
+ */
+function usdMicro(value) {
+  if (typeof value !== "string" || !USD_AMOUNT.test(value)) return undefined;
+  const [whole, fraction = ""] = value.split(".");
+  const micro = Number(whole) * 1_000_000 + Number(fraction.padEnd(6, "0"));
+  return micro > 0 ? micro : undefined;
+}
+
+/**
+ * The highest fee the wallet accepts for one relayed batch, as a USD value: `l1` for an L1 chain (Ethereum
+ * and Sepolia) and `l2` for every other chain. The limit names no token, because the wallet values the fee
+ * in USD with its own price of the fee token. Both keys are optional; a limit that the section does not
+ * give is the default one. The result is in micro-dollars, as the wallet keeps it. The wallet ignores any
+ * other key, so this check refuses it: it is a typing error, or the token map of the older shape. A key
  * repeated exactly is refused from the source text (`validateFile`), because JSON parsing keeps only one.
  */
 function readRelayMaxFee(value, errors) {
-  if (value === undefined) return {};
+  if (value === undefined) return { ...DEFAULT_RELAY_MAX_FEE };
   if (!isRecord(value)) {
     errors.push("relay.maxFee must be an object");
-    return {};
+    return { ...DEFAULT_RELAY_MAX_FEE };
   }
-  const maxFee = {};
-  const seen = new Set();
-  for (const [token, amount] of Object.entries(value)) {
-    if (!EVM_ADDRESS.test(token)) {
-      errors.push(`relay.maxFee key ${token} must be a 20-byte 0x address`);
+  const maxFee = { ...DEFAULT_RELAY_MAX_FEE };
+  for (const [key, amount] of Object.entries(value)) {
+    if (!RELAY_MAX_FEE_KEYS.includes(key)) {
+      errors.push(`relay.maxFee key ${key} is not known: the keys are l1 and l2`);
       continue;
     }
-    const address = token.toLowerCase();
-    if (seen.has(address)) errors.push(`relay.maxFee names ${address} twice`);
-    seen.add(address);
-    if (
-      typeof amount !== "string" ||
-      !POSITIVE_DECIMAL.test(amount) ||
-      BigInt(amount) >= UINT256_LIMIT
-    ) {
+    const micro = usdMicro(amount);
+    if (micro === undefined) {
       errors.push(
-        `relay.maxFee.${token} must be a positive uint256 as a decimal string`,
+        `relay.maxFee.${key} must be a USD amount above zero as a decimal string, with at most 6 digits before the point and at most 6 after it`,
       );
       continue;
     }
-    maxFee[address] = amount;
+    maxFee[key] = micro;
   }
   return maxFee;
 }
