@@ -690,29 +690,37 @@ test("reads the relay section with its addresses and hash in lower case", () => 
       domainName: "Calibur",
       domainVersion: "1.0.0",
     },
-    maxFee: {
-      [EPOCH_NATIVE_TOKEN]: "1000000000000000",
-      "0x2bb4ffd7e2c6d432b697554efd77fa13bdbefd69": "2500000",
-    },
+    // 0.75 USD and 0.02 USD in micro-dollars.
+    maxFee: { l1: 750_000, l2: 20_000 },
     feeRecipient: "0xfefefefefefefefefefefefefefefefefefefefe",
   });
 });
 
-test("the relay takes no fee map, an empty one, the largest uint256 and unknown keys", () => {
+test("the relay takes no fee limits, one limit, the largest limit and unknown keys", () => {
   const { relay } = relayFixture();
   delete relay.maxFee;
   delete relay.feeRecipient;
+  const maxFeeOf = (maxFee) =>
+    parseBridgeConfig({ ...relayFixture(), relay: { ...relay, maxFee } }, "testnet")
+      .relay.maxFee;
+  // The defaults: 0.50 USD on an L1 chain and 0.05 USD on every other chain.
+  const defaults = { l1: 500_000, l2: 50_000 };
   const bare = parseBridgeConfig({ ...relayFixture(), relay }, "testnet").relay;
-  assert.deepEqual(bare.maxFee, {});
+  assert.deepEqual(bare.maxFee, defaults);
   assert.equal("feeRecipient" in bare, false);
-  const max = (2n ** 256n - 1n).toString();
+  assert.deepEqual(maxFeeOf({}), defaults);
+  assert.deepEqual(maxFeeOf({ l1: "1" }), { l1: 1_000_000, l2: 50_000 });
+  assert.deepEqual(maxFeeOf({ l2: "0.1" }), { l1: 500_000, l2: 100_000 });
+  assert.deepEqual(maxFeeOf({ l1: "0.000001", l2: "999999.999999" }), {
+    l1: 1,
+    l2: 999_999_999_999,
+  });
   const wide = parseBridgeConfig(
     {
       ...relayFixture(),
       relay: {
         ...relay,
         baseUrl: "https://Relay.Example",
-        maxFee: { [EPOCH_NATIVE_TOKEN]: max },
         extra: 1,
         // The per-chain list of an older document shape: the wallet ignores it.
         chains: { sepolia: { executor: "0x2222222222222222222222222222222222222222" } },
@@ -721,7 +729,6 @@ test("the relay takes no fee map, an empty one, the largest uint256 and unknown 
     "testnet",
   ).relay;
   assert.equal(wide.baseUrl, "https://relay.example");
-  assert.deepEqual(wide.maxFee, { [EPOCH_NATIVE_TOKEN]: max });
   assert.deepEqual(relayErrors({ ...relay, maxFee: {} }), []);
 });
 
@@ -772,8 +779,8 @@ test("relay keys repeated in the source are refused before JSON loses them", asy
       "relay.calibur repeats domainVersion",
     ],
     [
-      `"relay":{${section.replace('"2500000"', '"2500000","0x2BB4FfD7E2c6D432b697554Efd77fA13bdbefd69":"1"')}}`,
-      "relay.maxFee repeats 0x2BB4FfD7E2c6D432b697554Efd77fA13bdbefd69",
+      `"relay":{${section.replace('"l2":"0.02"', '"l2":"0.02","l2":"1"')}}`,
+      "relay.maxFee repeats l2",
     ],
   ];
   const root = mkdtempSync(path.join(tmpdir(), "config-relay-test-"));

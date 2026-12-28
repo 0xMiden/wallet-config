@@ -239,7 +239,7 @@ so a stale executor or Calibur pin cannot stay in the document.
     "domainName": "Calibur",
     "domainVersion": "1.0.0"
   },
-  "maxFee": { "0x0000000000000000000000000000000000000000": "1000000000000000" },
+  "maxFee": { "l1": "0.50", "l2": "0.05" },
   "feeRecipient": "0x…"
 }
 ```
@@ -252,14 +252,16 @@ so a stale executor or Calibur pin cannot stay in the document.
 | `calibur.runtimeHash`   | Required. The keccak256 of the deployed Calibur runtime code: a 32-byte `0x` hash.                                                                                                                                                                                       |
 | `calibur.domainName`    | Required. The EIP-712 domain name of the batch signature: 1 to 32 characters, no control character and no space at either end.                                                                                                                                          |
 | `calibur.domainVersion` | Required. The EIP-712 domain version: 1 to 16 characters, with the same text rules.                                                                                                                                                                                      |
-| `maxFee`                | Optional. The highest fee the wallet accepts per fee token, on every chain: a map from the token's 20-byte `0x` address (the zero address is the chain's native coin) to a uint256 above zero, as a decimal string with no leading zero. A token without an entry is not accepted as a fee. Absent or empty means no fee is accepted. |
-| `feeRecipient`          | Optional. The only fee recipient the wallet pays when the relay deducts its fee from the deposit. A 20-byte `0x` address, never the zero address. Without it the wallet refuses a relay that asks to deduct a fee.                                                    |
+| `maxFee`                | Optional. The highest fee the wallet accepts for one relayed batch when the relay deducts its fee, as a USD value: `l1` for an L1 chain (Ethereum and Sepolia) and `l2` for every other chain. Each is optional; the defaults are `"0.50"` and `"0.05"`. The limit names no token: the wallet values the fee in USD with its own price of the fee token, and refuses a higher fee. |
+| `maxFee.l1`, `maxFee.l2` | A USD amount above zero as a decimal string: at most 6 digits before the point and at most 6 after it, with no sign, no exponent and no leading zero (`"0.05"`, `"1"`, `"0.5"`). Any other key of `maxFee` is refused.                                                |
+| `feeRecipient`          | Optional. The fee recipient the wallet pays when the relay deducts its fee from the deposit. A 20-byte `0x` address, never the zero address. Without it the wallet pays the `executor`, which is the relayer.                                                         |
 
 Addresses and the hash are accepted in any letter case; the wallet keeps them in
-lower case. Two `maxFee` keys that differ only in letter case are refused, and
-so is a key that `relay`, `relay.calibur` or `relay.maxFee` repeats in the source
-text, because JSON parsing would keep only the last value. A fee is a string,
-not a JSON number, because a number loses precision above 2^53.
+lower case. A key that `relay`, `relay.calibur` or `relay.maxFee` repeats in the
+source text is refused, because JSON parsing would keep only the last value. A
+fee limit is a string, not a JSON number, as every other amount of the document.
+The wallet ignores an unknown key of `maxFee`; this check refuses it, because it
+is a typing error or the token map of the older shape.
 
 The section has no chain list: the relay applies to every chain of
 `supportedEvmChains`, and the relay service tells the wallet at run time when it
