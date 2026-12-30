@@ -1,6 +1,6 @@
 {
   "network": "mainnet",
-  "version": 33,
+  "version": 34,
   "limits": {
     "bridgeInMaxBalanceUsd": 1232.462
   },
@@ -24,6 +24,7 @@
       "operatedBy": "Korea Digital Asset (Koda)",
       "location": "Asia (SK)",
       "endpoint": "https://guardian.kodax.com",
+      "falconWalletKeyAckCommitment": "0x423bf5c14f64de99534218846e34552dc3f446903e760f034f296cb03625c41c",
       "about": "Korea Digital Asset, a digital asset custody company based in South Korea.",
       "kind": "Digital asset custodian"
     },
@@ -33,6 +34,7 @@
       "operatedBy": "Gateway",
       "location": "EU-NORTH",
       "endpoint": "https://guardian-cedar-miden.eu-north-3.gateway.fm",
+      "falconWalletKeyAckCommitment": "0xa7611db0bd4bd70cf5b420231b20cc418f61a77722c55c9da19d50e40f018dbc",
       "about": "Gateway, a blockchain infrastructure provider that runs nodes and networks.",
       "kind": "Blockchain infrastructure provider"
     },
