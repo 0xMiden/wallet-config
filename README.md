@@ -9,9 +9,10 @@ has no code on Arc testnet, so the final command warns for that chain and the
 relay cannot serve it. Devnet keeps its published disabled document.
 Mainnet lists its Guardian operators, routes USDCx from Arc, Ethereum, Base, and
 Arbitrum, and bridges native ETH over Agglayer from Ethereum (rollup 30, "Cedar").
-Mainnet Earn deposits are paused: both Aave V3 USDC vaults, on Base and Ethereum,
-set `depositsEnabled: false`. Keep `features.earn` on and the vault list present:
-the wallet's positions screen requires that list to read existing positions.
+Mainnet accepts Earn deposits into the Aave V3 USDC vaults on Base and Ethereum.
+To pause new deposits into either vault, set its `depositsEnabled` to `false`.
+Keep `features.earn` on and both vaults listed so users can still view and
+withdraw their existing positions.
 Epoch fast bridge transfers (`fastBridge`) carry USDC to and from USDCx on Ethereum,
 Base, Arbitrum and Polygon, native ETH to and from Miden ETH on Ethereum, Base and
 Arbitrum, and native POL to and from Miden POL on Polygon. The Arbitrum and Polygon

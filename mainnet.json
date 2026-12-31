@@ -1,6 +1,6 @@
 {
   "network": "mainnet",
-  "version": 34,
+  "version": 35,
   "limits": {
     "bridgeInMaxBalanceUsd": 1232.462
   },
@@ -296,7 +296,6 @@
         "marketUid": "AAVE_V3:8453:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
         "name": "Aave V3 USDC",
         "protocol": "1delta",
-        "depositsEnabled": false,
         "logo": "icons/aave.svg"
       },
       {
@@ -304,7 +303,6 @@
         "marketUid": "AAVE_V3:1:0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
         "name": "Aave V3 USDC",
         "protocol": "1delta",
-        "depositsEnabled": false,
         "logo": "icons/aave.svg"
       }
     ]
