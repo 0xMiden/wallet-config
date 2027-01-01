@@ -591,8 +591,14 @@ export function parseBridgeConfigDetailed(body, network, options = {}) {
     options.root ?? REPO_ROOT,
     errors,
   );
-  if (featuresIn.borrow === true && featuresIn.relayDeposit !== true)
-    errors.push("features.borrow requires features.relayDeposit");
+  if (
+    featuresIn.borrow === true &&
+    featuresIn.relayDeposit !== true &&
+    body.borrow?.relay === undefined
+  )
+    errors.push(
+      "features.borrow requires borrow.relay or features.relayDeposit",
+    );
   const swapIn = readSection(body, "swap", errors);
   const swap = {
     tokens: readSwapTokens(swapIn.tokens, errors, dropped),
@@ -807,7 +813,8 @@ function readEarn(value, earnOn, chains, root, errors) {
  * in order. Unlike `earn`, the section may stay while `features.borrow` is off: the switch stops new
  * loans only, and the owner of an open loan must always be able to repay it and take the ETH back.
  * The wallet signs calls to `pool`, `swapRouter` and the two token contracts, so a bad entry rejects
- * the document.
+ * the document. `relay` is the relay of the loans: it does not depend on `features.relayDeposit`, so an
+ * open loan stays repayable while that switch is off.
  */
 function readBorrow(value, borrowOn, chains, root, errors) {
   if (value === undefined) {
@@ -843,7 +850,14 @@ function readBorrow(value, borrowOn, chains, root, errors) {
       errors.push(`borrow.markets names the market of ${market.id} twice`);
     uids.add(uid);
   }
-  return { markets: markets.filter((market) => market !== undefined) };
+  const relay =
+    value.relay === undefined
+      ? undefined
+      : readPerpsRelay(value.relay, "borrow.relay", errors);
+  return {
+    markets: markets.filter((market) => market !== undefined),
+    ...(relay === undefined ? {} : { relay }),
+  };
 }
 
 function readBorrowMarket(entry, label, chains, root, errors) {
@@ -2410,6 +2424,17 @@ export function plannedChecks(config, { publishedGuardians = [] } = {}) {
       data: reserve("0x386497fd", loan),
       label: `${id} getReserveNormalizedVariableDebt(${loan.symbol})`,
     });
+    if (config.borrow.relay !== undefined) {
+      const { address, runtimeHash } = config.borrow.relay.calibur;
+      add({
+        key: `borrow-calibur:${chainId}:${address}`,
+        kind: "evm-code-hash",
+        chainId,
+        address,
+        runtimeHash,
+        label: `${id} borrow.relay Calibur`,
+      });
+    }
   }
   // The relay names no chain list: it applies to every chain of `supportedEvmChains`, whatever the
   // route switches say. So while it is on, each of those chains must hold the pinned Calibur code.
@@ -2838,12 +2863,12 @@ export function duplicateKeys(text, target) {
   return [...duplicates];
 }
 
-/** The objects of the relay section whose repeated keys the source text check refuses. */
-const RELAY_OBJECTS = [
-  ["relay"],
-  ["relay", "calibur"],
-  ["relay", "maxFee"],
-];
+/** The objects of the relay sections whose repeated keys the source text check refuses. */
+const RELAY_OBJECTS = [["relay"], ["borrow", "relay"]].flatMap((relay) => [
+  relay,
+  [...relay, "calibur"],
+  [...relay, "maxFee"],
+]);
 
 const REPO_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),

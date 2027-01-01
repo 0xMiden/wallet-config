@@ -63,7 +63,7 @@
     "predictions": false,
     "alertsPush": true,
     "burnerShield": false,
-    "borrow": false
+    "borrow": true
   },
   "alerts": {
     "serviceUrl": "https://miden-alerts-push-mainnet.wiktor-s-e3d.workers.dev",
@@ -344,7 +344,18 @@
         "swapRouter": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
         "logo": "icons/aave.svg"
       }
-    ]
+    ],
+    "relay": {
+      "baseUrl": "https://miden-evm-relay.utkarsh-s.workers.dev",
+      "executor": "0x79290a956e764884e887030f38191fbe2d4fa9bc",
+      "calibur": {
+        "address": "0x000000009b1d0af20d8c6d0a44e162d11f9b8f00",
+        "runtimeHash": "0x7fa1bd2edb51499cb83a324acd9d0f35b31774cf8894e26fc13ac0474f4f57a4",
+        "domainName": "Calibur",
+        "domainVersion": "1.0.0"
+      },
+      "maxFee": { "l1": "1.00" }
+    }
   },
   "geo": {
     "wallet": {

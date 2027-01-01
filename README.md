@@ -49,8 +49,8 @@ Epoch transfers in both directions. `bridgeIn` and `bridgeOut` control Agglayer
 deposits and withdrawals. A false global switch disables new transfers even when
 a chain route is enabled. When a bridge switch is omitted, the per-chain switches apply.
 The `earn` section lists the Earn markets (see [Earn vaults](#earn-vaults)).
-`borrow` turns on new loans and requires the `borrow` section and `relayDeposit`
-(see [Borrow markets](#borrow-markets)).
+`borrow` turns on new loans and requires the `borrow` section, and either its
+`relay` or `relayDeposit` (see [Borrow markets](#borrow-markets)).
 
 `geo` contains the `wallet`, `earn`, `swap`, `perps`, and `predictions` location rules. The schema permits
 omitting `geo` for older documents, but the eligibility service requires an explicit
@@ -595,7 +595,8 @@ that has open loans.
       "swapRouter": "0x2626664c2603336E57B271c5C0b26F421741e481",
       "logo": "icons/aave.svg"
     }
-  ]
+  ],
+  "relay": { "baseUrl": "https://relay.example", "executor": "0x…", "calibur": { … } }
 }
 ```
 
@@ -615,6 +616,13 @@ that has open loans.
 The wallet signs calls to these contracts, so the validator refuses an unknown key
 and reads each contract on chain. It also asks the pool for both tokens, because
 an Aave pool answers 0 for a token it does not list.
+
+`borrow.relay` is the relay of the loans. It is optional and has the same fields
+as the [deposit-address relay](#deposit-address-relay). It does not depend on
+`features.relayDeposit` or `features.borrow`, so a user can repay an open loan
+while both switches are `false`. Keep it while users have open loans, and change
+it together with `relay` when both name the same relay service. Without it, the
+loans use `relay`, and turning `features.relayDeposit` off stops all repayments.
 
 The relay refuses a call to a contract it does not allow. Before you turn
 `features.borrow` on, add `pool`, `collateral.contractAddress` and `swapRouter` of
