@@ -24,10 +24,10 @@ the solver's `/v2/pairs` endpoint.
 ## Bridge configuration
 
 `features` keeps the switches `earn`, `fastBridge`, `bridgeIn`, `bridgeOut`,
-`nearIntents`, `arcadeGcPurchase`, `relayDeposit`, `encryptedBackup`, `perps`, `predictions`, `alertsPush`, `burnerShield`, and `openFullscreen`. `openFullscreen` defaults
+`nearIntents`, `arcadeGcPurchase`, `relayDeposit`, `encryptedBackup`, `perps`, `predictions`, `alertsPush`, `burnerShield`, `borrow`, and `openFullscreen`. `openFullscreen` defaults
 to `true`; set it to `false` to hide the extension's “Open fullscreen” launcher
 without disabling fullscreen routes. Each value must be a boolean; an omitted
-`nearIntents`, `arcadeGcPurchase`, `relayDeposit`, `encryptedBackup`, `perps`, `predictions`, `alertsPush`, or `burnerShield` defaults to `false`. `burnerShield`
+`nearIntents`, `arcadeGcPurchase`, `relayDeposit`, `encryptedBackup`, `perps`, `predictions`, `alertsPush`, `burnerShield`, or `borrow` defaults to `false`. `burnerShield`
 turns on Browser Burner Shield (disabled by default on every network). `arcadeGcPurchase`
 turns on buying Game Coins in Arcade and requires the `arcade` section (see
 [Arcade GC sale](#arcade-gc-sale)). `relayDeposit` turns on the deposit-address
@@ -49,6 +49,8 @@ Epoch transfers in both directions. `bridgeIn` and `bridgeOut` control Agglayer
 deposits and withdrawals. A false global switch disables new transfers even when
 a chain route is enabled. When a bridge switch is omitted, the per-chain switches apply.
 The `earn` section lists the Earn markets (see [Earn vaults](#earn-vaults)).
+`borrow` turns on new loans and requires the `borrow` section, and either its
+`relay` or `relayDeposit` (see [Borrow markets](#borrow-markets)).
 
 `geo` contains the `wallet`, `earn`, `swap`, `perps`, and `predictions` location rules. The schema permits
 omitting `geo` for older documents, but the eligibility service requires an explicit
@@ -560,6 +562,74 @@ to `supportedEvmChains` before you list a market on it. A vault the Epoch
 catalogue does not serve cannot be listed: for example, MetaMorpho vaults are
 not in the `/pools` catalogue, which lists only raw Morpho Blue markets
 (`MORPHO_BLUE_<market id>`).
+
+## Borrow markets
+
+`borrow.markets` lists the loans the Borrow side of the Earn tab offers. The user
+locks ETH from Miden at an address made for that loan, and the borrowed USDC goes
+back to Miden. List order is the order the wallet tries.
+
+`features.borrow` controls **new** loans only. The section can stay while the
+switch is `false`, and it must stay while users have open loans: the wallet reads
+the contracts from here to show a loan, repay it and return the ETH. To stop new
+loans in one market, set its `borrowEnabled` to `false`. Do not remove a market
+that has open loans.
+
+```json
+"borrow": {
+  "markets": [
+    {
+      "id": "aave-v3-base-eth-usdc",
+      "name": "Aave V3",
+      "protocol": "aave-v3",
+      "chainId": 8453,
+      "pool": "0xA238Dd80C259a72e81d7e4664a9801593F98d1c5",
+      "collateral": {
+        "symbol": "ETH",
+        "contractAddress": "0x4200000000000000000000000000000000000006"
+      },
+      "loan": {
+        "symbol": "USDC",
+        "contractAddress": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+      },
+      "swapRouter": "0x2626664c2603336E57B271c5C0b26F421741e481",
+      "logo": "icons/aave.svg"
+    }
+  ],
+  "relay": { "baseUrl": "https://relay.example", "executor": "0x…", "calibur": { … } }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Required. Unique in the list, with the same form as an Earn vault id. A loan keeps it, so do not change it. |
+| `name` | Required. The name the wallet shows (1 to 64 characters). |
+| `protocol` | Required. `aave-v3`. |
+| `chainId` | Required. The `chainId` of a `supportedEvmChains` entry. |
+| `pool` | Required. The Aave pool of the chain. |
+| `collateral` | Required. `symbol` is the native coin of the chain's `epoch` route. `contractAddress` is its wrapped token (WETH), which Aave takes. |
+| `loan` | Required. The USDC of the chain's `usdcx` route, which carries the loan to Miden. |
+| `swapRouter` | Required. Uniswap `SwapRouter02` of the chain. It sells a part of the locked ETH to repay the loan when the user asks for that. |
+| `borrowEnabled` | Optional boolean, default `true`. `false` stops new loans in the market. |
+| `logo` | Optional. The same rules as an [Earn vault logo](#vault-logos). |
+
+The wallet signs calls to these contracts, so the validator refuses an unknown key
+and reads each contract on chain. It also asks the pool for both tokens, because
+an Aave pool answers 0 for a token it does not list.
+
+`borrow.relay` is the relay of the loans. It is optional and has the same fields
+as the [deposit-address relay](#deposit-address-relay). It does not depend on
+`features.relayDeposit` or `features.borrow`, so a user can repay an open loan
+while both switches are `false`. Keep it while users have open loans, and change
+it together with `relay` when both name the same relay service. Without it, the
+loans use `relay`, and turning `features.relayDeposit` off stops all repayments.
+
+The relay refuses a call to a contract it does not allow. Before you turn
+`features.borrow` on, add `pool`, `collateral.contractAddress` and `swapRouter` of
+each market to `allowedTargets` of its chain in the relay.
+
+The loan limit, the interest rate and the price are not in this file. The wallet
+reads them from the pool.
 
 ## Validation and publication
 

@@ -46,6 +46,20 @@ export const RESERVED_GUARDIAN_IDS = ["custom", "no-guardian"];
 export const EARN_PROTOCOLS = ["1delta", "dummy-lending"];
 /** The risk labels the Earn picker can show. */
 export const EARN_RISKS = ["low", "medium", "high"];
+/** The lending protocols the wallet can borrow from. */
+export const BORROW_PROTOCOLS = ["aave-v3"];
+const BORROW_MARKET_KEYS = [
+  "id",
+  "name",
+  "protocol",
+  "chainId",
+  "pool",
+  "collateral",
+  "loan",
+  "swapRouter",
+  "borrowEnabled",
+  "logo",
+];
 /** The longest vault name and `about` text the wallet shows. */
 export const MAX_EARN_VAULT_NAME_LENGTH = 64;
 export const MAX_EARN_VAULT_ABOUT_LENGTH = 200;
@@ -347,6 +361,7 @@ export function parseBridgeConfigDetailed(body, network, options = {}) {
     "predictions",
     "alertsPush",
     "burnerShield",
+    "borrow",
   ];
   for (const name of featureNames) {
     if (featuresIn[name] !== undefined && typeof featuresIn[name] !== "boolean")
@@ -569,6 +584,21 @@ export function parseBridgeConfigDetailed(body, network, options = {}) {
     options.root ?? REPO_ROOT,
     errors,
   );
+  const borrow = readBorrow(
+    body.borrow,
+    featuresIn.borrow === true,
+    chains,
+    options.root ?? REPO_ROOT,
+    errors,
+  );
+  if (
+    featuresIn.borrow === true &&
+    featuresIn.relayDeposit !== true &&
+    body.borrow?.relay === undefined
+  )
+    errors.push(
+      "features.borrow requires borrow.relay or features.relayDeposit",
+    );
   const swapIn = readSection(body, "swap", errors);
   const swap = {
     tokens: readSwapTokens(swapIn.tokens, errors, dropped),
@@ -659,6 +689,7 @@ export function parseBridgeConfigDetailed(body, network, options = {}) {
             predictions: featuresIn.predictions === true,
             alertsPush: featuresIn.alertsPush === true,
             burnerShield: featuresIn.burnerShield === true,
+            borrow: featuresIn.borrow === true,
           },
           "bridge-providers": providers,
           supportedEvmChains: chains,
@@ -668,6 +699,7 @@ export function parseBridgeConfigDetailed(body, network, options = {}) {
           limits,
           ...(guardians === undefined ? {} : { guardians }),
           ...(earn === undefined ? {} : { earn }),
+          ...(borrow === undefined ? {} : { borrow }),
           ...(arcade === undefined ? {} : { arcade }),
           ...(relay === undefined ? {} : { relay }),
           ...(deposit === undefined ? {} : { deposit }),
@@ -774,6 +806,172 @@ function readEarn(value, earnOn, chains, root, errors) {
     marketUids.add(uid);
   }
   return { vaults };
+}
+
+/**
+ * The wallet's Borrow markets (schema.ts readBorrow): the loans the Borrow side of the Earn tab offers,
+ * in order. Unlike `earn`, the section may stay while `features.borrow` is off: the switch stops new
+ * loans only, and the owner of an open loan must always be able to repay it and take the ETH back.
+ * The wallet signs calls to `pool`, `swapRouter` and the two token contracts, so a bad entry rejects
+ * the document. `relay` is the relay of the loans: it does not depend on `features.relayDeposit`, so an
+ * open loan stays repayable while that switch is off.
+ */
+function readBorrow(value, borrowOn, chains, root, errors) {
+  if (value === undefined) {
+    if (borrowOn)
+      errors.push("borrow.markets is required while features.borrow is on");
+    return undefined;
+  }
+  if (!isRecord(value)) {
+    errors.push("borrow must be an object");
+    return undefined;
+  }
+  if (!Array.isArray(value.markets) || value.markets.length === 0) {
+    errors.push("borrow.markets must be a non-empty array");
+    return undefined;
+  }
+  const markets = value.markets.map((entry, index) =>
+    readBorrowMarket(entry, `borrow.markets[${index}]`, chains, root, errors),
+  );
+  const ids = new Set();
+  const uids = new Set();
+  for (const market of markets) {
+    if (market === undefined) continue;
+    if (ids.has(market.id))
+      errors.push(`borrow.markets names id ${market.id} twice`);
+    ids.add(market.id);
+    const uid = [
+      market.chainId,
+      market.pool,
+      market.collateral.contractAddress,
+      market.loan.contractAddress,
+    ].join(":");
+    if (uids.has(uid))
+      errors.push(`borrow.markets names the market of ${market.id} twice`);
+    uids.add(uid);
+  }
+  const relay =
+    value.relay === undefined
+      ? undefined
+      : readPerpsRelay(value.relay, "borrow.relay", errors);
+  return {
+    markets: markets.filter((market) => market !== undefined),
+    ...(relay === undefined ? {} : { relay }),
+  };
+}
+
+function readBorrowMarket(entry, label, chains, root, errors) {
+  if (!isRecord(entry)) {
+    errors.push(`${label} must be an object`);
+    return undefined;
+  }
+  const before = errors.length;
+  for (const key of Object.keys(entry))
+    if (!BORROW_MARKET_KEYS.includes(key))
+      errors.push(`${label}.${key} is not a known key`);
+  const { id, name, protocol, chainId, borrowEnabled, logo } = entry;
+  if (typeof id !== "string" || !EARN_VAULT_ID.test(id))
+    errors.push(
+      `${label}.id must start with a lower-case letter and hold only lower-case letters, digits and hyphens`,
+    );
+  if (
+    typeof name !== "string" ||
+    name.length === 0 ||
+    name.length > MAX_EARN_VAULT_NAME_LENGTH
+  )
+    errors.push(
+      `${label}.name must be 1 to ${MAX_EARN_VAULT_NAME_LENGTH} characters`,
+    );
+  if (!BORROW_PROTOCOLS.includes(protocol))
+    errors.push(
+      `${label}.protocol must be one of ${BORROW_PROTOCOLS.join(", ")}`,
+    );
+  if (borrowEnabled !== undefined && typeof borrowEnabled !== "boolean")
+    errors.push(`${label}.borrowEnabled must be boolean`);
+  if (logo !== undefined) readEarnLogo(logo, label, root, errors);
+  const pool = readBorrowAddress(entry.pool, `${label}.pool`, errors);
+  const swapRouter = readBorrowAddress(
+    entry.swapRouter,
+    `${label}.swapRouter`,
+    errors,
+  );
+  const collateral = readBorrowToken(
+    entry.collateral,
+    `${label}.collateral`,
+    errors,
+  );
+  const loan = readBorrowToken(entry.loan, `${label}.loan`, errors);
+  const chain = Object.values(chains).find(
+    (candidate) => isRecord(candidate) && candidate.chainId === chainId,
+  );
+  if (!chain)
+    errors.push(`${label}.chainId names no chain of supportedEvmChains`);
+  else if (collateral && loan)
+    readBorrowRoutes(chain, collateral, loan, label, errors);
+  if (errors.length !== before) return undefined;
+  return {
+    id,
+    name,
+    protocol,
+    chainId,
+    pool,
+    collateral,
+    loan,
+    swapRouter,
+    borrowEnabled: borrowEnabled !== false,
+    ...(logo === undefined ? {} : { logo }),
+  };
+}
+
+function readBorrowAddress(value, label, errors) {
+  if (
+    typeof value !== "string" ||
+    !EVM_ADDRESS.test(value) ||
+    /^0x0{40}$/.test(value)
+  ) {
+    errors.push(`${label} must be an EVM address that is not zero`);
+    return undefined;
+  }
+  return value.toLowerCase();
+}
+
+function readBorrowToken(value, label, errors) {
+  if (!isRecord(value)) {
+    errors.push(`${label} must be an object`);
+    return undefined;
+  }
+  if (
+    typeof value.symbol !== "string" ||
+    !BRIDGE_TOKEN_SYMBOL.test(value.symbol)
+  ) {
+    errors.push(`${label}.symbol is not a token symbol`);
+    return undefined;
+  }
+  const contractAddress = readBorrowAddress(
+    value.contractAddress,
+    `${label}.contractAddress`,
+    errors,
+  );
+  return contractAddress === undefined
+    ? undefined
+    : { symbol: value.symbol, contractAddress };
+}
+
+/**
+ * A loan needs two routes on its chain: Epoch carries the collateral out of Miden and back, and Circle
+ * (`usdcx`) carries the borrowed USDC to Miden. The route switches are not read: they can change while
+ * a loan is open.
+ */
+function readBorrowRoutes(chain, collateral, loan, label, errors) {
+  const bridges = isRecord(chain.bridges) ? chain.bridges : {};
+  const native = bridges.epoch?.tokens?.[collateral.symbol]?.contractAddress;
+  if (native !== EPOCH_NATIVE_TOKEN)
+    errors.push(
+      `${label}.collateral must be the native coin of an Epoch route on its chain`,
+    );
+  const usdc = bridges.usdcx?.tokens?.[loan.symbol]?.contractAddress;
+  if (String(usdc).toLowerCase() !== loan.contractAddress)
+    errors.push(`${label}.loan must be the USDC of the usdcx route on its chain`);
 }
 
 /**
@@ -2197,6 +2395,47 @@ export function plannedChecks(config, { publishedGuardians = [] } = {}) {
       });
     }
   }
+  // Also while features.borrow is off: the wallet signs calls to these contracts for an open loan.
+  for (const market of config.borrow?.markets ?? []) {
+    const { chainId, pool, collateral, loan, swapRouter, id } = market;
+    add({ key: `chain:${chainId}`, kind: "evm-chain", chainId });
+    code(chainId, pool, `${id} pool`);
+    code(chainId, swapRouter, `${id} swap router`);
+    code(chainId, collateral.contractAddress, `${id} ${collateral.symbol}`);
+    code(chainId, loan.contractAddress, `${id} ${loan.symbol}`);
+    // An Aave pool answers 0 for a token it does not list.
+    const reserve = (selector, token) =>
+      `${selector}${token.contractAddress.slice(2).padStart(64, "0")}`;
+    add({
+      key: `borrow-collateral:${id}`,
+      kind: "evm-uint",
+      positive: true,
+      chainId,
+      address: pool,
+      data: reserve("0xd15e0053", collateral),
+      label: `${id} getReserveNormalizedIncome(${collateral.symbol})`,
+    });
+    add({
+      key: `borrow-loan:${id}`,
+      kind: "evm-uint",
+      positive: true,
+      chainId,
+      address: pool,
+      data: reserve("0x386497fd", loan),
+      label: `${id} getReserveNormalizedVariableDebt(${loan.symbol})`,
+    });
+    if (config.borrow.relay !== undefined) {
+      const { address, runtimeHash } = config.borrow.relay.calibur;
+      add({
+        key: `borrow-calibur:${chainId}:${address}`,
+        kind: "evm-code-hash",
+        chainId,
+        address,
+        runtimeHash,
+        label: `${id} borrow.relay Calibur`,
+      });
+    }
+  }
   // The relay names no chain list: it applies to every chain of `supportedEvmChains`, whatever the
   // route switches say. So while it is on, each of those chains must hold the pinned Calibur code.
   if (config.relay !== undefined) {
@@ -2504,9 +2743,14 @@ async function runCheck(check, config, fetchImpl) {
         [{ to: check.address, data: check.data }, "latest"],
         fetchImpl,
       );
-      return /^0x[0-9a-fA-F]{64}$/.test(result)
-        ? { ok: true, detail: `answers ${BigInt(result)}` }
-        : { ok: false, detail: `answered ${result.slice(0, 80)}, not a uint` };
+      if (!/^0x[0-9a-fA-F]{64}$/.test(result))
+        return {
+          ok: false,
+          detail: `answered ${result.slice(0, 80)}, not a uint`,
+        };
+      return check.positive === true && BigInt(result) === 0n
+        ? { ok: false, detail: "answers 0, so the token is not listed" }
+        : { ok: true, detail: `answers ${BigInt(result)}` };
     }
     default:
       return { ok: false, detail: `unknown check kind ${check.kind}` };
@@ -2619,12 +2863,12 @@ export function duplicateKeys(text, target) {
   return [...duplicates];
 }
 
-/** The objects of the relay section whose repeated keys the source text check refuses. */
-const RELAY_OBJECTS = [
-  ["relay"],
-  ["relay", "calibur"],
-  ["relay", "maxFee"],
-];
+/** The objects of the relay sections whose repeated keys the source text check refuses. */
+const RELAY_OBJECTS = [["relay"], ["borrow", "relay"]].flatMap((relay) => [
+  relay,
+  [...relay, "calibur"],
+  [...relay, "maxFee"],
+]);
 
 const REPO_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),

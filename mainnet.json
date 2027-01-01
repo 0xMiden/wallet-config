@@ -1,6 +1,6 @@
 {
   "network": "mainnet",
-  "version": 35,
+  "version": 36,
   "limits": {
     "bridgeInMaxBalanceUsd": 1232.462
   },
@@ -62,7 +62,8 @@
     "perps": false,
     "predictions": false,
     "alertsPush": true,
-    "burnerShield": false
+    "burnerShield": false,
+    "borrow": true
   },
   "alerts": {
     "serviceUrl": "https://miden-alerts-push-mainnet.wiktor-s-e3d.workers.dev",
@@ -306,6 +307,55 @@
         "logo": "icons/aave.svg"
       }
     ]
+  },
+  "borrow": {
+    "markets": [
+      {
+        "id": "aave-v3-base-eth-usdc",
+        "name": "Aave V3",
+        "protocol": "aave-v3",
+        "chainId": 8453,
+        "pool": "0xA238Dd80C259a72e81d7e4664a9801593F98d1c5",
+        "collateral": {
+          "symbol": "ETH",
+          "contractAddress": "0x4200000000000000000000000000000000000006"
+        },
+        "loan": {
+          "symbol": "USDC",
+          "contractAddress": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+        },
+        "swapRouter": "0x2626664c2603336E57B271c5C0b26F421741e481",
+        "logo": "icons/aave.svg"
+      },
+      {
+        "id": "aave-v3-ethereum-eth-usdc",
+        "name": "Aave V3",
+        "protocol": "aave-v3",
+        "chainId": 1,
+        "pool": "0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2",
+        "collateral": {
+          "symbol": "ETH",
+          "contractAddress": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+        },
+        "loan": {
+          "symbol": "USDC",
+          "contractAddress": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+        },
+        "swapRouter": "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
+        "logo": "icons/aave.svg"
+      }
+    ],
+    "relay": {
+      "baseUrl": "https://miden-evm-relay.utkarsh-s.workers.dev",
+      "executor": "0x79290a956e764884e887030f38191fbe2d4fa9bc",
+      "calibur": {
+        "address": "0x000000009b1d0af20d8c6d0a44e162d11f9b8f00",
+        "runtimeHash": "0x7fa1bd2edb51499cb83a324acd9d0f35b31774cf8894e26fc13ac0474f4f57a4",
+        "domainName": "Calibur",
+        "domainVersion": "1.0.0"
+      },
+      "maxFee": { "l1": "1.00" }
+    }
   },
   "geo": {
     "wallet": {

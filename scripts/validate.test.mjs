@@ -2215,9 +2215,11 @@ test("--no-smoke reads each logo from the document's repository", async () => {
     });
     assert.deepEqual(
       result.errors,
-      [0, 1].map(
-        (index) =>
-          `earn.vaults[${index}].logo names icons/aave.svg, which is not a file in the repository`,
+      ["earn.vaults", "borrow.markets"].flatMap((list) =>
+        [0, 1].map(
+          (index) =>
+            `${list}[${index}].logo names icons/aave.svg, which is not a file in the repository`,
+        ),
       ),
     );
   } finally {
@@ -2298,6 +2300,9 @@ function serviceDocument() {
   delete body.guardians;
   // The relay plans a Calibur code check on every chain; the relay tests cover it, not these service tests.
   delete body.relay;
+  // The Borrow tests cover the contract checks of its markets.
+  delete body.borrow;
+  body.features.borrow = false;
   body.features.relayDeposit = false;
   body.features.alertsPush = false;
   for (const vault of body.earn.vaults) delete vault.logo;
@@ -2502,7 +2507,7 @@ test("perps validates urls, builder fee invariants, leverage, termsVersion, and 
 
 test("perps.funding.nearIntents rejects duplicate raw map keys", async () => {
   const body = mainnetCopy();
-  for (const vault of body.earn.vaults) delete vault.logo;
+  for (const entry of [...body.earn.vaults, ...body.borrow.markets]) delete entry.logo;
   const text = JSON.stringify(body).replace(
     '"tokens":{"USDC":{',
     '"tokens":{"USDC":{"assetId":"1cs_v1:other","decimals":8,"miden":["usdcx"]},"USDC":{',
@@ -2576,7 +2581,7 @@ test("predictions validates venue, notional bounds, urls, builder fee, and requi
 
 test("predictions.funding.nearIntents rejects duplicate raw map keys", async () => {
   const body = mainnetCopy();
-  for (const vault of body.earn.vaults) delete vault.logo;
+  for (const entry of [...body.earn.vaults, ...body.borrow.markets]) delete entry.logo;
   const text = JSON.stringify(body);
   const needle = '"spotUsdcTokenId":"0x6d1e7cde53ba9467b783cb7c530ce054","midenAssets":{"usdcx":';
   const firstIdx = text.indexOf(needle);
@@ -2619,4 +2624,198 @@ test("burnerShield defaults off and only accepts boolean overrides", () => {
   );
   body.features.burnerShield = "true";
   assert.ok(errors(body).includes("features.burnerShield must be boolean"));
+});
+
+/** The mainnet document with one Borrow market changed by `change`. */
+const withBorrowMarket = (change) => {
+  const body = mainnetCopy();
+  change(body.borrow.markets[0], body);
+  return body;
+};
+
+test("mainnet lists the Aave ETH to USDC markets of Base and Ethereum, with new loans on", () => {
+  const config = parseBridgeConfig(mainnetCopy(), "mainnet");
+  assert.equal(config.features.borrow, true);
+  assert.deepEqual(
+    config.borrow.markets.map(({ id, chainId, protocol, borrowEnabled }) => ({
+      id,
+      chainId,
+      protocol,
+      borrowEnabled,
+    })),
+    [
+      {
+        id: "aave-v3-base-eth-usdc",
+        chainId: 8453,
+        protocol: "aave-v3",
+        borrowEnabled: true,
+      },
+      {
+        id: "aave-v3-ethereum-eth-usdc",
+        chainId: 1,
+        protocol: "aave-v3",
+        borrowEnabled: true,
+      },
+    ],
+  );
+  assert.deepEqual(config.borrow.markets[0].loan, {
+    symbol: "USDC",
+    contractAddress: BASE_USDC,
+  });
+});
+
+test("the Borrow section can stay while the switch is off, and the switch needs the section and the relay", () => {
+  assert.deepEqual(mainnetErrors(mainnetCopy()), []);
+  const off = mainnetCopy();
+  off.features.borrow = false;
+  assert.deepEqual(mainnetErrors(off), []);
+
+  const noSection = mainnetCopy();
+  noSection.features.borrow = false;
+  delete noSection.borrow;
+  assert.deepEqual(mainnetErrors(noSection), []);
+  noSection.features.borrow = true;
+  assert.ok(
+    hasError(
+      noSection,
+      "borrow.markets is required while features.borrow is on",
+    ),
+  );
+
+  const noRelay = mainnetCopy();
+  noRelay.features.borrow = true;
+  noRelay.features.relayDeposit = false;
+  delete noRelay.relay;
+  assert.deepEqual(mainnetErrors(noRelay), []);
+  delete noRelay.borrow.relay;
+  assert.ok(
+    hasError(
+      noRelay,
+      "features.borrow requires borrow.relay or features.relayDeposit",
+    ),
+  );
+
+  const text = mainnetCopy();
+  text.features.borrow = "true";
+  assert.ok(hasError(text, "features.borrow must be boolean"));
+});
+
+test("mainnet keeps the relay of the loans equal to the deposit relay, also with both switches off", () => {
+  assert.deepEqual(mainnet.borrow.relay, mainnet.relay);
+  const off = mainnetCopy();
+  off.features.borrow = false;
+  off.features.relayDeposit = false;
+  delete off.relay;
+  const config = parseBridgeConfig(off, "mainnet");
+  assert.equal(config.relay, undefined);
+  assert.equal(config.borrow.relay.baseUrl, mainnet.relay.baseUrl);
+  assert.equal(config.borrow.relay.executor, mainnet.relay.executor);
+  for (const { chainId } of config.borrow.markets)
+    assert.ok(
+      plannedChecks(config).some(
+        (check) =>
+          check.kind === "evm-code-hash" &&
+          check.chainId === chainId &&
+          check.address === RELAY_CALIBUR &&
+          check.runtimeHash === RELAY_RUNTIME_HASH,
+      ),
+    );
+
+  const without = mainnetCopy();
+  delete without.borrow.relay;
+  assert.equal(
+    "relay" in parseBridgeConfig(without, "mainnet").borrow,
+    false,
+  );
+});
+
+test("a bad relay of the loans rejects the document", async (t) => {
+  const cases = [
+    ["text", (body) => (body.borrow.relay = "relay"), "borrow.relay must be an object"],
+    ["null", (body) => (body.borrow.relay = null), "borrow.relay must be an object"],
+    ["no address", (body) => delete body.borrow.relay.baseUrl, "borrow.relay.baseUrl is required"],
+    ["a zero executor", (body) => (body.borrow.relay.executor = `0x${"0".repeat(40)}`), "borrow.relay.executor must not be the zero address"],
+    ["no Calibur", (body) => delete body.borrow.relay.calibur, "borrow.relay.calibur must be an object"],
+    ["no runtime hash", (body) => delete body.borrow.relay.calibur.runtimeHash, "borrow.relay.calibur.runtimeHash is required"],
+    ["a fee limit of zero", (body) => (body.borrow.relay.maxFee.l1 = "0"), "borrow.relay.maxFee.l1 must be"],
+  ];
+  for (const [name, change, fragment] of cases)
+    await t.test(name, () => {
+      const body = mainnetCopy();
+      change(body);
+      assert.ok(hasError(body, fragment), JSON.stringify(mainnetErrors(body)));
+    });
+});
+
+test("a repeated key in the relay of the loans is refused before JSON loses it", async () => {
+  const { relay, ...borrow } = mainnet.borrow;
+  const executor = JSON.stringify({ executor: relay.executor }).slice(1, -1);
+  // The temporary root has no icons, so the document names none.
+  const text = JSON.stringify(
+    { ...mainnet, borrow: { relay, ...borrow } },
+    (key, value) => (key === "logo" ? undefined : value),
+  ).replace(`"borrow":{"relay":{`, `"borrow":{"relay":{${executor},`);
+  const root = mkdtempSync(path.join(tmpdir(), "config-borrow-relay-test-"));
+  try {
+    writeFileSync(path.join(root, "mainnet.json"), text);
+    const { errors: found } = await validateFile("mainnet.json", { root, smoke: false });
+    assert.ok(found.includes("borrow.relay repeats executor"), JSON.stringify(found));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a bad Borrow market rejects the document", async (t) => {
+  const cases = [
+    ["a repeated id", (m, body) => (body.borrow.markets[1].id = m.id), "names id aave-v3-base-eth-usdc twice"],
+    ["a repeated market", (m, body) => (body.borrow.markets[1] = { ...m, id: "other" }), "names the market of other twice"],
+    ["an id with an upper-case letter", (m) => (m.id = "Aave"), ".id must start"],
+    ["an empty name", (m) => (m.name = ""), ".name must be 1 to 64"],
+    ["another protocol", (m) => (m.protocol = "morpho"), ".protocol must be one of aave-v3"],
+    ["a chain the document does not list", (m) => (m.chainId = 10), ".chainId names no chain"],
+    ["a chain id in text", (m) => (m.chainId = "8453"), ".chainId names no chain"],
+    ["a zero pool", (m) => (m.pool = `0x${"0".repeat(40)}`), ".pool must be an EVM address"],
+    ["no swap router", (m) => delete m.swapRouter, ".swapRouter must be an EVM address"],
+    ["a token with no symbol", (m) => delete m.collateral.symbol, ".collateral.symbol is not"],
+    ["collateral that is not the native coin", (m) => (m.collateral.symbol = "USDC"), ".collateral must be the native coin"],
+    ["a loan that is not the USDC of the chain", (m) => (m.loan.contractAddress = m.pool), ".loan must be the USDC"],
+    ["borrowEnabled in text", (m) => (m.borrowEnabled = "no"), ".borrowEnabled must be boolean"],
+    ["an unknown key", (m) => (m.maxLtv = 80), ".maxLtv is not a known key"],
+    ["a logo that does not exist", (m) => (m.logo = "icons/none.svg"), "icons/none.svg"],
+  ];
+  for (const [name, change, fragment] of cases)
+    await t.test(name, () =>
+      assert.ok(hasError(withBorrowMarket(change), fragment)),
+    );
+  const empty = mainnetCopy();
+  empty.borrow.markets = [];
+  assert.ok(hasError(empty, "borrow.markets must be a non-empty array"));
+});
+
+test("plans the contract checks of each Borrow market, also while the switch is off", async () => {
+  const config = parseBridgeConfig(mainnetCopy(), "mainnet");
+  const checks = plannedChecks(config);
+  for (const market of config.borrow.markets) {
+    const listed = checks.filter(
+      ({ key }) =>
+        key === `borrow-collateral:${market.id}` ||
+        key === `borrow-loan:${market.id}`,
+    );
+    assert.deepEqual(
+      listed.map(({ address, chainId, positive }) => [address, chainId, positive]),
+      [
+        [market.pool, market.chainId, true],
+        [market.pool, market.chainId, true],
+      ],
+    );
+    for (const address of [market.pool, market.swapRouter])
+      assert.ok(
+        checks.some(
+          (check) =>
+            check.kind === "evm-code" &&
+            check.chainId === market.chainId &&
+            check.address.toLowerCase() === address,
+        ),
+      );
+  }
 });
